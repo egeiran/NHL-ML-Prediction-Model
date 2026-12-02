@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T21:11:14.125556+00:00",
+  "generated_at": "2026-12-02T05:41:42.388845+00:00",
   "strategy": "ml-sharp-v1",
   "params": {
     "ev_min": 0.03,
@@ -55,12 +55,12 @@
     "clv_n": 1
   },
   "status": {
-    "last_run_at": "2026-11-30T21:10:17Z",
+    "last_run_at": "2026-12-02T05:41:08Z",
     "last_job": "daily",
-    "sharp_status": "ok",
-    "sharp_matched": 5,
-    "nt_events": 5,
-    "quota_remaining": 421,
+    "sharp_status": "no_games",
+    "sharp_matched": 0,
+    "nt_events": 0,
+    "quota_remaining": null,
     "first_decision": "2026-11-16"
   },
   "rows": [
@@ -87,14 +87,14 @@
       "p_fair_home": 0.47479,
       "p_nt_home": 0.48195,
       "p_model_ml_home": 0.51046,
-      "ml_outcome": null,
-      "reg_outcome": null,
+      "ml_outcome": "home",
+      "reg_outcome": "draw",
       "profit": null,
       "clv_sharp": null,
       "clv_nt": null,
-      "close_nt_ml_home": null,
-      "close_nt_ml_away": null,
-      "p_fair_close_home": null
+      "close_nt_ml_home": 1.92,
+      "close_nt_ml_away": 1.8,
+      "p_fair_close_home": 0.47479
     },
     {
       "date": "2026-12-01",
@@ -119,14 +119,14 @@
       "p_fair_home": 0.71907,
       "p_nt_home": 0.71185,
       "p_model_ml_home": 0.69895,
-      "ml_outcome": null,
-      "reg_outcome": null,
+      "ml_outcome": "away",
+      "reg_outcome": "away",
       "profit": null,
       "clv_sharp": null,
       "clv_nt": null,
-      "close_nt_ml_home": null,
-      "close_nt_ml_away": null,
-      "p_fair_close_home": null
+      "close_nt_ml_home": 1.35,
+      "close_nt_ml_away": 3.0,
+      "p_fair_close_home": 0.71907
     },
     {
       "date": "2026-12-01",
@@ -151,14 +151,14 @@
       "p_fair_home": 0.54624,
       "p_nt_home": 0.54243,
       "p_model_ml_home": 0.52145,
-      "ml_outcome": null,
-      "reg_outcome": null,
+      "ml_outcome": "home",
+      "reg_outcome": "home",
       "profit": null,
       "clv_sharp": null,
       "clv_nt": null,
-      "close_nt_ml_home": null,
-      "close_nt_ml_away": null,
-      "p_fair_close_home": null
+      "close_nt_ml_home": 1.72,
+      "close_nt_ml_away": 2.0,
+      "p_fair_close_home": 0.54624
     },
     {
       "date": "2026-12-01",
@@ -183,14 +183,14 @@
       "p_fair_home": 0.52254,
       "p_nt_home": 0.51805,
       "p_model_ml_home": 0.55667,
-      "ml_outcome": null,
-      "reg_outcome": null,
+      "ml_outcome": "away",
+      "reg_outcome": "away",
       "profit": null,
       "clv_sharp": null,
       "clv_nt": null,
-      "close_nt_ml_home": null,
-      "close_nt_ml_away": null,
-      "p_fair_close_home": null
+      "close_nt_ml_home": 1.8,
+      "close_nt_ml_away": 1.92,
+      "p_fair_close_home": 0.52254
     },
     {
       "date": "2026-12-01",
@@ -215,14 +215,14 @@
       "p_fair_home": 0.34459,
       "p_nt_home": 0.35388,
       "p_model_ml_home": 0.38495,
-      "ml_outcome": null,
-      "reg_outcome": null,
+      "ml_outcome": "away",
+      "reg_outcome": "away",
       "profit": null,
       "clv_sharp": null,
       "clv_nt": null,
-      "close_nt_ml_home": null,
-      "close_nt_ml_away": null,
-      "p_fair_close_home": null
+      "close_nt_ml_home": 2.5,
+      "close_nt_ml_away": 1.47,
+      "p_fair_close_home": 0.34459
     },
     {
       "date": "2026-11-29",
@@ -3553,131 +3553,5 @@
       "p_fair_close_home": 0.42424
     }
   ],
-  "board": [
-    {
-      "game_key": "NYR-CAR-2026-12-01",
-      "start_time": "2026-12-01T00:00:00Z",
-      "home_abbr": "NYR",
-      "away_abbr": "CAR",
-      "priced_at": "2026-11-30T21:10:17Z",
-      "nt_ml_home": 2.5,
-      "nt_ml_away": 1.47,
-      "nt_ml_margin": 0.08027,
-      "nt_hub_margin": 0.12446,
-      "sharp_source": "pinnacle",
-      "sharp_ml_home": 2.78,
-      "sharp_ml_away": 1.5,
-      "p_fair_home": 0.34459,
-      "ev_home": -0.13852,
-      "ev_away": -0.03655,
-      "decision": {
-        "status": "nobet",
-        "selection": null,
-        "odds": null,
-        "ev": null,
-        "skip_reason": "below_ev",
-        "decided_at": "2026-11-30T21:10:17Z"
-      }
-    },
-    {
-      "game_key": "PIT-CBJ-2026-12-01",
-      "start_time": "2026-12-01T00:00:00Z",
-      "home_abbr": "PIT",
-      "away_abbr": "CBJ",
-      "priced_at": "2026-11-30T21:10:17Z",
-      "nt_ml_home": 1.8,
-      "nt_ml_away": 1.92,
-      "nt_ml_margin": 0.07639,
-      "nt_hub_margin": 0.12762,
-      "sharp_source": "pinnacle",
-      "sharp_ml_home": 1.87,
-      "sharp_ml_away": 2.04,
-      "p_fair_home": 0.52254,
-      "ev_home": -0.05943,
-      "ev_away": -0.08328,
-      "decision": {
-        "status": "nobet",
-        "selection": null,
-        "odds": null,
-        "ev": null,
-        "skip_reason": "below_ev",
-        "decided_at": "2026-11-30T21:10:17Z"
-      }
-    },
-    {
-      "game_key": "TOR-PHI-2026-12-01",
-      "start_time": "2026-12-01T00:30:00Z",
-      "home_abbr": "TOR",
-      "away_abbr": "PHI",
-      "priced_at": "2026-11-30T21:10:17Z",
-      "nt_ml_home": 1.72,
-      "nt_ml_away": 2.0,
-      "nt_ml_margin": 0.0814,
-      "nt_hub_margin": 0.12476,
-      "sharp_source": "pinnacle",
-      "sharp_ml_home": 1.79,
-      "sharp_ml_away": 2.14,
-      "p_fair_home": 0.54624,
-      "ev_home": -0.06047,
-      "ev_away": -0.09248,
-      "decision": {
-        "status": "nobet",
-        "selection": null,
-        "odds": null,
-        "ev": null,
-        "skip_reason": "below_ev",
-        "decided_at": "2026-11-30T21:10:17Z"
-      }
-    },
-    {
-      "game_key": "WPG-CHI-2026-12-01",
-      "start_time": "2026-12-01T00:30:00Z",
-      "home_abbr": "WPG",
-      "away_abbr": "CHI",
-      "priced_at": "2026-11-30T21:10:17Z",
-      "nt_ml_home": 1.35,
-      "nt_ml_away": 3.0,
-      "nt_ml_margin": 0.07407,
-      "nt_hub_margin": 0.09971,
-      "sharp_source": "pinnacle",
-      "sharp_ml_home": 1.37,
-      "sharp_ml_away": 3.36,
-      "p_fair_home": 0.71907,
-      "ev_home": -0.02926,
-      "ev_away": -0.1572,
-      "decision": {
-        "status": "nobet",
-        "selection": null,
-        "odds": null,
-        "ev": null,
-        "skip_reason": "below_ev",
-        "decided_at": "2026-11-30T21:10:17Z"
-      }
-    },
-    {
-      "game_key": "UTA-MTL-2026-12-01",
-      "start_time": "2026-12-01T02:30:00Z",
-      "home_abbr": "UTA",
-      "away_abbr": "MTL",
-      "priced_at": "2026-11-30T21:10:17Z",
-      "nt_ml_home": 1.92,
-      "nt_ml_away": 1.8,
-      "nt_ml_margin": 0.07639,
-      "nt_hub_margin": 0.12085,
-      "sharp_source": "pinnacle",
-      "sharp_ml_home": 2.05,
-      "sharp_ml_away": 1.86,
-      "p_fair_home": 0.47479,
-      "ev_home": -0.0884,
-      "ev_away": -0.05462,
-      "decision": {
-        "status": "nobet",
-        "selection": null,
-        "odds": null,
-        "ev": null,
-        "skip_reason": "below_ev",
-        "decided_at": "2026-11-30T21:10:17Z"
-      }
-    }
-  ]
+  "board": []
 }
