@@ -1,0 +1,167 @@
+/**
+ * Test av lib/prognoser.ts. Bare Node:
+ *
+ *     node --experimental-strip-types lib/prognoser.test.mjs
+ *
+ * Reglene testes på egne rader. Til slutt sjekkes det at tallene
+ * sida regner ut av predictions.json, er de samme som i accuracy.json.
+ */
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as P from './prognoser.ts';
+import { dagMåned, kveldEtikett, heltallProsent, tallord } from './format.ts';
+
+const kamp = (id, date, start, p, over = {}) => ({
+    game_id: id, date, start_time: start, home: 'STL', away: 'PIT', p_ml_home: p,
+    p_home: 0.4, p_draw: 0.2, p_away: 0.4, home_b2b: 0, away_b2b: 0,
+    pick: p >= 0.5 ? 'home' : 'away', nt_pick: 'home', final: false,
+    home_goals: null, away_goals: null, decided_in: null, winner: null, ...over,
+});
+const nå = Date.parse('2026-12-02T16:00:00Z');
+const tester = [];
+const test = (navn, fn) => tester.push([navn, fn]);
+
+test('kveldens kamper er én nordamerikansk dag, også etter midnatt', () => {
+    const rader = [
+        kamp('3', '2026-12-03', '2026-12-04T00:00:00Z', 0.5),
+        kamp('2', '2026-12-02', '2026-12-03T02:30:00Z', 0.6),
+        kamp('1', '2026-12-02', '2026-12-03T00:30:00Z', 0.4),
+    ];
+    assert.deepEqual(P.kveldens(rader, nå).map((r) => r.game_id), ['1', '2']);
+    // Første kamp er over, siste pågår: kvelden vises fortsatt samlet.
+    assert.deepEqual(P.kveldens(rader, Date.parse('2026-12-03T05:00:00Z')).map((r) => r.game_id), ['1', '2']);
+    // Alt er over, men resultatene er ikke ført: neste dag.
+    assert.deepEqual(P.kveldens(rader, Date.parse('2026-12-03T07:00:00Z')).map((r) => r.game_id), ['3']);
+    assert.deepEqual(P.kveldens([], nå), []);
+});
+
+test('sikreste kamp og prosenter', () => {
+    const rader = [kamp('1', 'd', 's', 0.45), kamp('2', 'd', 's', 0.604), kamp('3', 'd', 's', 0.39)];
+    assert.equal(P.sikreste(rader).game_id, '3');
+    assert.deepEqual(P.favoritt(rader[2]), { lag: 'PIT', prosent: 61 });
+    assert.deepEqual(P.favoritt(rader[1]), { lag: 'STL', prosent: 60 });
+    assert.equal(P.sikreste([]), null);
+    for (const p of [0.4986, 0.5, 0.5002, 0.005]) {
+        const { home, away } = P.prosenter({ p_ml_home: p });
+        assert.equal(home + away, 100);
+    }
+    // Modellens lag vises aldri under 50 %.
+    for (const p of [0.499, 0.4951, 0.5, 0.5004]) assert.ok(P.favoritt(kamp('1', 'd', 's', p)).prosent >= 50);
+});
+
+test('neste dag hopper over dager som er ferdige', () => {
+    const dager = [
+        { date: '2026-12-01', games: 2, first: '2026-12-02T00:00:00Z', last: '2026-12-02T03:00:00Z' },
+        { date: '2026-12-02', games: 3, first: '2026-12-03T00:30:00Z', last: '2026-12-03T02:30:00Z' },
+    ];
+    assert.equal(P.nesteDag(dager, nå).games, 3);
+    assert.equal(P.nesteDag([], nå), null);
+});
+
+test('traff, filter og uenighet', () => {
+    const rader = [
+        kamp('1', '2026-11-30', 'a', 0.6, { winner: 'home' }),
+        kamp('2', '2026-11-30', 'b', 0.4, { winner: 'home' }),
+        kamp('3', '2026-12-01', 'c', 0.4, { winner: 'away', nt_pick: null }),
+        kamp('4', '2026-12-01', 'd', 0.4, { winner: 'away' }),
+    ];
+    const id = (r) => r.map((x) => x.game_id).join('');
+    assert.equal(id(P.filtrer(rader, 'traff')), '134');
+    assert.equal(id(P.filtrer(rader, 'bom')), '2');
+    assert.equal(id(P.filtrer(rader, 'uenig')), '24');
+    assert.equal(id(P.filtrer(rader, 'alle')), '1234');
+    assert.equal(id(P.medOdds(rader)), '124');
+    assert.equal(id(P.sisteKveld(rader)), '34');
+    assert.equal(P.traff(kamp('9', 'd', 's', 0.6)), false);
+    const f = P.forlop(P.medOdds(rader));
+    assert.deepEqual(f, { model: [1, 1, 2], nt: [1, 2, 2], home: [1, 2, 2] });
+    assert.equal(Math.round(P.andel(f.model, 2)), 67);
+});
+
+test('skalaen dekker alle kurvene og 50 prosent', () => {
+    const f = { model: [1, 2, 2, 3], nt: [0, 1, 2, 3], home: [1, 1, 1, 2] };
+    const { min, maks } = P.skala(f, 1);
+    assert.ok(min <= 33 && maks >= 100);
+    assert.equal(min % 2, 0);
+    const flat = P.skala({ model: [], nt: [], home: [] }, 0);
+    assert.ok(flat.min < 50 && flat.maks > 50);
+    assert.ok(!P.linje([1], 10, 10, 0, 2).includes('NaN'));
+    assert.equal(P.linje([0, 2], 10, 10, 0, 2), 'M0.0 10.0L10.0 0.0');
+});
+
+test('spill mot modellens lag', () => {
+    const s = (selection, pick, winner, profit) => ({ selection, pick, winner, profit });
+    const spill = [
+        s('home', 'home', 'home', 135), s('home', 'away', 'away', -100),
+        s('draw', 'home', 'home', -100), s('away', 'home', null, 0), s('away', null, 'home', -100),
+    ];
+    assert.equal(P.motFavoritten(spill).length, 1);
+    assert.deepEqual(P.saldo(spill.slice(0, 2)), [0, 135, 35]);
+});
+
+test('etikettene holder avstand og rekkefølge', () => {
+    const mål = [3, 4, 4.2, 20, 50, 50, 50, 97];
+    const avstand = mål.map(() => 3);
+    const ut = P.spre(mål, avstand, 2, 98);
+    for (let i = 1; i < ut.length; i += 1) assert.ok(ut[i] - ut[i - 1] >= 3 - 1e-9);
+    assert.ok(ut[0] >= 2 && ut[ut.length - 1] <= 98);
+    assert.equal(ut[3], 20);
+    assert.deepEqual(P.spre([], [], 0, 1), []);
+});
+
+test('kveldslinja går gjennom hver kamp', () => {
+    const { sti, høyde } = P.kveldslinje([40, 61], 190, 110);
+    assert.equal(høyde, 600);
+    assert.ok(sti.startsWith('M81 0') && sti.includes(' 40 205') && sti.includes(' 61 395') && sti.endsWith('55.5 600'));
+});
+
+test('prikkene finner en rute når antallet ikke er likt', () => {
+    for (const ruter of [1, 2, 60, 433, 436, 1312]) {
+        const treff = Array.from({ length: 433 }, (_, i) => P.ruteFor(i, 433, ruter));
+        assert.ok(treff.every((r) => Number.isInteger(r) && r >= 0 && r < ruter));
+        assert.equal(treff[0], 0);
+        assert.equal(treff[432], ruter - 1);
+        if (ruter <= 433) assert.equal(new Set(treff).size, ruter, 'alle ruter får en prikk');
+    }
+});
+
+test('datoer og småord', () => {
+    assert.equal(dagMåned('2026-12-01T03:00:00Z'), '1. desember');
+    assert.equal(kveldEtikett('2026-12-03T02:30:00Z'), 'natt til 3. desember');
+    assert.equal(kveldEtikett('2026-12-05T20:00:00Z'), '5. desember');
+    assert.equal(heltallProsent(0.6044), '60 %');
+    assert.equal(tallord(9), 'ni');
+    assert.equal(tallord(23), '23');
+});
+
+test('radene og treffsikkerheten er enige', () => {
+    const les = (fil) => JSON.parse(readFileSync(new URL(`../public/data/${fil}`, import.meta.url)));
+    const { rows, upcoming, season } = les('predictions.json');
+    const t = les('accuracy.json');
+    assert.equal(t.season, season);
+    assert.equal(t.coverage.predicted, rows.length);
+    const same = P.medOdds(rows);
+    const f = P.forlop(same);
+    const siste = (a) => a[a.length - 1] ?? 0;
+    assert.equal(same.length, t.same.n);
+    assert.equal(siste(f.model), t.same.model.hits);
+    assert.equal(siste(f.nt), t.same.nt.hits);
+    assert.equal(siste(f.home), t.same.home.hits);
+    assert.equal(P.uenige(rows).length, t.same.disagree.n);
+    assert.equal(P.uenige(rows).filter(P.traff).length, t.same.disagree.model.hits);
+    for (const r of [...rows, ...upcoming]) assert.ok(P.favoritt(r).prosent >= 50);
+});
+
+let feil = 0;
+for (const [navn, fn] of tester) {
+    try {
+        fn();
+        console.log(`OK    ${navn}`);
+    } catch (e) {
+        feil += 1;
+        console.log(`FEIL  ${navn}: ${e.message}`);
+    }
+}
+console.log(feil ? `\n${feil} test(er) feilet` : '\nAlle tester passerte');
+process.exit(feil ? 1 : 0);

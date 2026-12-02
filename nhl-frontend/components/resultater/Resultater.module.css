@@ -1,0 +1,311 @@
+.bryter {
+  border-top: 1px solid var(--skille);
+}
+
+.skjult {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Siste kveld */
+
+.kveld {
+  --sirkel: 90px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 22px;
+  max-width: 560px;
+}
+
+.kveldMange {
+  --sirkel: 64px;
+  gap: 18px 22px;
+}
+
+.kveld li {
+  width: max(var(--sirkel), 76px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.kveldMange li {
+  font-size: 15px;
+  gap: 8px;
+}
+
+.stor {
+  width: var(--sirkel);
+  height: var(--sirkel);
+  border-width: 3px;
+}
+
+/* Kurvene */
+
+.sesong {
+  padding-top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+
+.tallrad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 72px;
+  align-items: flex-end;
+}
+
+.tallgruppe {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tall {
+  font-size: clamp(30px, 3.6vw, 52px);
+  /* Sifrene skifter når man drar i kurven; de skal ikke flytte på naboene. */
+  min-width: 3.5em;
+}
+
+.tallgruppe.modell .tall {
+  font-size: clamp(46px, 7.2vw, 104px);
+  color: var(--bla);
+}
+
+.nøkkel {
+  display: inline-block;
+  width: 26px;
+  height: 2px;
+  margin-right: 10px;
+  vertical-align: middle;
+  background: var(--slate);
+}
+
+.modell .nøkkel {
+  height: 5px;
+  background: var(--bla);
+}
+
+.hjemme .nøkkel {
+  background: var(--hjemmekurve);
+}
+
+.tidspunkt {
+  margin-left: auto;
+}
+
+.kurve {
+  position: relative;
+  width: 100%;
+  height: clamp(260px, 32vw, 460px);
+}
+
+.sesong .kurve {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.kurve svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+.kurve path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+.strek {
+  stroke: var(--skille);
+  stroke-width: 1;
+}
+
+path.modell {
+  stroke: var(--bla);
+  stroke-width: 5;
+}
+
+path.nt {
+  stroke: var(--slate);
+  stroke-width: 2;
+}
+
+path.hjemme {
+  stroke: var(--hjemmekurve);
+  stroke-width: 2;
+}
+
+.markør {
+  stroke: var(--slate);
+  stroke-width: 1;
+}
+
+.akse {
+  position: absolute;
+  left: var(--kant);
+  padding-right: 8px;
+  background: var(--bakgrunn);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--dempet);
+}
+
+.kurvenote {
+  margin-top: -24px;
+  font-size: 16px;
+  color: var(--dempet);
+}
+
+.skyver {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+  font-size: 17px;
+}
+
+.skyver input {
+  flex: 1 1 260px;
+  height: 44px;
+  accent-color: var(--bla);
+}
+
+/* Listene */
+
+.liste {
+  padding-top: 96px;
+  padding-bottom: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.spilliste {
+  padding-top: 72px;
+  padding-bottom: 120px;
+}
+
+.rad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--skille);
+}
+
+.dato {
+  flex: 0 0 64px;
+  color: var(--dempet);
+}
+
+.kamp {
+  flex: 1 1 230px;
+  font-size: 24px;
+  font-weight: 500;
+  font-stretch: 112%;
+}
+
+.ekstra {
+  font-size: 16px;
+  font-weight: 400;
+  font-stretch: 100%;
+  color: var(--dempet);
+}
+
+.kol190 {
+  flex: 0 1 200px;
+}
+
+.kol170 {
+  flex: 0 1 190px;
+}
+
+.kol150 {
+  flex: 0 1 150px;
+}
+
+.kol110 {
+  flex: 0 1 110px;
+}
+
+.kol92 {
+  flex: 0 0 92px;
+  text-align: right;
+}
+
+.kol52 {
+  flex: 0 0 52px;
+}
+
+/* Porteføljen */
+
+.spillprikker {
+  --sirkel: 56px;
+  display: grid;
+  grid-template-columns: repeat(6, var(--sirkel));
+  gap: 22px;
+  margin: 0 auto;
+}
+
+.flere {
+  --sirkel: 36px;
+  grid-template-columns: repeat(8, var(--sirkel));
+  gap: 16px;
+}
+
+.mange {
+  --sirkel: 20px;
+  grid-template-columns: repeat(12, var(--sirkel));
+  gap: 10px;
+}
+
+.spillprikk {
+  width: var(--sirkel);
+  height: var(--sirkel);
+  border-width: 3px;
+}
+
+.saldo {
+  padding-top: 72px;
+}
+
+.mot {
+  padding-top: 96px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 64px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+@media (max-width: 700px) {
+  .tidspunkt {
+    margin-left: 0;
+  }
+
+  .spillprikker {
+    --sirkel: min(40px, 10vw);
+    gap: 12px;
+  }
+
+  .mange {
+    --sirkel: 16px;
+    gap: 8px;
+  }
+
+  .kol92,
+  .kol52 {
+    margin-left: auto;
+    text-align: right;
+  }
+}

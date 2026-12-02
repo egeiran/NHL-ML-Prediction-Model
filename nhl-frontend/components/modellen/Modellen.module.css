@@ -1,0 +1,225 @@
+.kalibrering {
+  flex: 0 1 470px;
+  min-width: min(100%, 300px);
+  margin: 0 auto;
+  height: auto;
+  overflow: visible;
+  fill: var(--slate);
+}
+
+.kalibrering path {
+  stroke: var(--bla);
+  stroke-width: 4;
+}
+
+.kalibrering text {
+  font-size: 20px;
+}
+
+.inndata {
+  padding-top: 96px;
+  padding-bottom: 96px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px 96px;
+}
+
+.inndata p {
+  flex: 0 1 340px;
+}
+
+.inndata ul {
+  flex: 1 1 560px;
+  min-width: 0;
+  border-bottom: 1px solid var(--skille);
+}
+
+.ledd {
+  border-top: 1px solid var(--skille);
+  padding: 26px 0;
+  line-height: 1.1;
+}
+
+/* Elo */
+
+.elo {
+  border-top: 1px solid var(--skille);
+  padding-top: 110px;
+  padding-bottom: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.eloTopp {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.eloValg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+}
+
+.vannrett {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0 -20px;
+  padding: 0 20px;
+}
+
+.vannrettFelt {
+  position: relative;
+  height: 300px;
+  min-width: 1120px;
+}
+
+.vannrettFelt svg,
+.loddrett svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+.elo path {
+  vector-effect: non-scaling-stroke;
+}
+
+.akselinje {
+  stroke: var(--slate);
+  stroke-width: 1;
+}
+
+.strek {
+  stroke: var(--elostrek);
+  stroke-width: 1;
+}
+
+.valgt {
+  stroke: var(--bla);
+  stroke-width: 4;
+}
+
+.lag {
+  position: absolute;
+  top: 160px;
+  transform: translateX(-50%);
+  width: 34px;
+  min-height: 64px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.lag.stor {
+  font-size: 24px;
+}
+
+.stor,
+.lag[aria-pressed='true'],
+.lagLoddrett[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.lag:hover,
+.lagLoddrett:hover,
+.lag[aria-pressed='true'],
+.lagLoddrett[aria-pressed='true'] {
+  color: var(--bla);
+}
+
+.rating {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.loddrett {
+  display: none;
+  position: relative;
+}
+
+.lagLoddrett {
+  position: absolute;
+  left: 42%;
+  right: 0;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.lagLoddrett.stor {
+  font-size: 28px;
+}
+
+.lagLoddrett .rating {
+  font-size: 15px;
+}
+
+/* Uenigheten */
+
+.mørk {
+  background: var(--slate);
+  color: var(--hvit);
+  padding-top: 110px;
+  padding-bottom: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.mørkTopp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 64px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.dempet {
+  color: var(--dempet-mork);
+}
+
+.bred720 {
+  max-width: 720px;
+}
+
+.uenige {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(24px, 4.6%), 1fr));
+  row-gap: clamp(12px, 2vw, 30px);
+}
+
+.uenige span {
+  width: clamp(16px, 1.7vw, 24px);
+  height: clamp(16px, 1.7vw, 24px);
+  border-color: var(--ring-mork);
+}
+
+.uenige span[data-fylt='true'] {
+  border-color: var(--is);
+  background: var(--is);
+}
+
+@media (max-width: 700px) {
+  .vannrett {
+    display: none;
+  }
+
+  .loddrett {
+    display: block;
+  }
+
+  .kalibrering text {
+    font-size: 25px;
+  }
+}

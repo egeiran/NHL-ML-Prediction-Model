@@ -1,0 +1,172 @@
+.rot {
+  position: relative;
+}
+
+.maske {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0 auto;
+  width: clamp(230px, 23.5vw, 339px);
+  aspect-ratio: 1 / 1.535;
+}
+
+.maske span {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--slate);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.kamper {
+  position: relative;
+  padding: 110px 0;
+}
+
+.rad {
+  position: relative;
+  height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-decoration: none;
+  transition: background-color 0.2s;
+}
+
+.rad:hover {
+  background: var(--hover);
+  color: var(--slate);
+}
+
+.lag {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(10px, 1.6vw, 24px);
+}
+
+.forkortelse {
+  font-size: clamp(38px, 6.4vw, 92px);
+}
+
+.prosent {
+  font-size: clamp(17px, 1.7vw, 24px);
+  font-weight: 300;
+}
+
+.favoritt .forkortelse,
+.favoritt .prosent {
+  font-weight: 600;
+}
+
+.tid {
+  position: absolute;
+  left: var(--kant);
+  bottom: 22px;
+  font-size: 15px;
+  color: var(--dempet);
+}
+
+.spill {
+  margin-left: 14px;
+  color: var(--bla);
+  font-weight: 600;
+}
+
+.lav {
+  height: 92px;
+}
+
+.lav .forkortelse {
+  font-size: clamp(26px, 3vw, 44px);
+}
+
+.lav .prosent {
+  font-size: 18px;
+}
+
+.lav .tid {
+  bottom: 4px;
+}
+
+.linje {
+  --smal: max(0px, (700px - 100%) * 0.3);
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: var(--smal);
+  width: calc(100% - 2 * var(--smal));
+  height: 100%;
+  fill: none;
+  stroke: var(--bla);
+  stroke-width: 4;
+}
+
+.sesong {
+  background: var(--slate);
+  color: var(--hvit);
+  padding-top: 110px;
+  padding-bottom: 110px;
+  min-height: 700px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 56px;
+}
+
+.sesongTopp {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 64px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.rute {
+  --kol: 2.4%;
+  --prikk: clamp(9px, 0.85vw, 12px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(14px, var(--kol)), 1fr));
+  row-gap: clamp(7px, 1.45vw, 21px);
+}
+
+/* Utover sesongen blir prikkene flere, og rutenettet tettere. */
+.tett {
+  --kol: 1.9%;
+  row-gap: clamp(6px, 1.1vw, 16px);
+}
+
+.tettest {
+  --kol: 1.5%;
+  --prikk: clamp(8px, 0.7vw, 10px);
+  row-gap: clamp(5px, 0.8vw, 12px);
+}
+
+.rute span {
+  display: block;
+  width: var(--prikk);
+  height: var(--prikk);
+  border: 2px solid var(--ring-mork);
+  border-radius: 50%;
+  transition:
+    background-color 0.25s,
+    border-color 0.25s;
+}
+
+.rute .fylt {
+  border-color: var(--is);
+  background-color: var(--is);
+}
+
+.tom.rute span {
+  background-color: transparent;
+}
+
+.sesongTekst {
+  max-width: 720px;
+  color: var(--dempet-mork);
+}

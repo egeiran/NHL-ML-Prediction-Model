@@ -1,0 +1,91 @@
+.hero {
+  min-height: 564px;
+  padding-top: 8px;
+  padding-bottom: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px 48px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.heroHøy {
+  position: relative;
+  z-index: 2;
+  min-height: 624px;
+}
+
+.heroTekst {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.heroIngress {
+  max-width: 470px;
+}
+
+.tilstand {
+  min-height: 564px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.laster {
+  color: var(--dempet);
+}
+
+.knapp {
+  align-self: flex-start;
+  min-height: 52px;
+  padding: 0 24px;
+  border: 1px solid var(--slate);
+  color: var(--slate);
+  font-size: 18px;
+}
+
+.knapp:hover {
+  background: var(--hover);
+}
+
+.valgrad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 36px;
+}
+
+.valg {
+  min-height: 52px;
+  border-bottom: 3px solid transparent;
+  font-size: 18px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.valg[aria-pressed='true'] {
+  border-bottom-color: var(--bla);
+  font-weight: 700;
+}
+
+.mørk .valg[aria-pressed='true'] {
+  border-bottom-color: var(--is);
+}
+
+.prikk {
+  flex: 0 0 auto;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--slate);
+  border-radius: 50%;
+}
+
+.fylt {
+  background: var(--slate);
+}

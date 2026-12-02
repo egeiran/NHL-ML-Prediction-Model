@@ -276,6 +276,39 @@ export function dLang(iso: string | null | undefined): string {
     return `${p.d}. ${MND_LANG[p.m - 1]} ${p.y}`;
 }
 
+/** Dag og måned: `dagMåned('2026-12-01T03:00:00Z')` → `1. desember`. */
+export function dagMåned(iso: string | null | undefined): string {
+    const p = datoDeler(iso);
+    if (!p) return MANGLER;
+    return `${p.d}. ${MND_LANG[p.m - 1]}`;
+}
+
+/**
+ * Når kampene spilles, norsk tid, ut fra den siste starten:
+ * `kveldEtikett('2026-12-03T02:30:00Z')` → `natt til 3. desember`,
+ * `kveldEtikett('2026-12-05T20:00:00Z')` → `5. desember`.
+ */
+export function kveldEtikett(sisteStart: string | null | undefined): string {
+    const dag = dagMåned(sisteStart);
+    const tid = klokke(sisteStart);
+    if (dag === MANGLER || tid === MANGLER) return MANGLER;
+    return Number(tid.slice(0, 2)) < 12 ? `natt til ${dag}` : dag;
+}
+
+/** Hele prosent uten desimaler: `heltall(0.6044)` → `60 %`. */
+export function heltallProsent(andel: number): string {
+    return `${Math.round(andel * 100)}${NBSP}%`;
+}
+
+const TALLORD = [
+    'null', 'ett', 'to', 'tre', 'fire', 'fem', 'seks', 'sju', 'åtte', 'ni', 'ti', 'elleve', 'tolv',
+];
+
+/** Små tall skrives som ord: `tallord(9)` → `ni`, `tallord(13)` → `13`. */
+export function tallord(n: number): string {
+    return TALLORD[n] ?? nf(n);
+}
+
 /** ISO-dato: `dISO('2026-07-29T10:48:17+00:00')` → `2026-07-29`. */
 export function dISO(iso: string | null | undefined): string {
     const p = datoDeler(iso);
