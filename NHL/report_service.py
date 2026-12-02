@@ -21,13 +21,15 @@ from live.nt_odds import get_nhl_matches_range
 from live.team_cache import cache_team_games, get_cached_team_games
 from utils.data_loader import load_team_mappings
 from utils.feature_engineering import DEFAULT_WINDOWS
-from utils.model_utils import load_model
+from utils.model_utils import load_model, model_metadata
 from utils.team_alias import to_canonical, to_display
 from utils.value_utils import (
     adjust_three_way_probs,
     expected_value,
     implied_probability,
+    ml_from_three_way,
     odds_complete,
+    ot_home_share,
     round_optional,
 )
 
@@ -150,6 +152,7 @@ def predict_rows(features: pd.DataFrame) -> List[Dict[str, Any]]:
     sannsynlighet per utfall + etikett for hver rad.
     """
     model = get_data()["model"]
+    meta = model_metadata(model)
     classes = list(model.classes_)
     predictions: List[Dict[str, Any]] = []
 
@@ -161,7 +164,12 @@ def predict_rows(features: pd.DataFrame) -> List[Dict[str, Any]]:
         except (TypeError, ValueError):
             label_idx = -1
 
+        home, draw, away = (float(class_prob_map.get(c, 0.0)) for c in (0, 1, 2))
+        ml_home, _ = ml_from_three_way(home, draw, away, ot_home_share(home, away, meta))
+
         predictions.append({
+            # Hjemmelaget vinner kampen, inkludert overtid og straffer.
+            "prob_ml_home": round(ml_home, 4),
             "prob_home_win": round(float(class_prob_map.get(0, 0.0)), 3),
             "prob_ot": round(float(class_prob_map.get(1, 0.0)), 3),
             "prob_away_win": round(float(class_prob_map.get(2, 0.0)), 3),

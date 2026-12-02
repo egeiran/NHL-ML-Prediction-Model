@@ -232,7 +232,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020001",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 0,
+      "away_goals": 1,
+      "decided_in": "OT"
     },
     {
       "season": "2026-27",
@@ -268,7 +274,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020003",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 3,
+      "away_goals": 0,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -304,7 +316,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020009",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 3,
+      "away_goals": 2,
+      "decided_in": "OT"
     },
     {
       "season": "2026-27",
@@ -340,7 +358,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020014",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 1,
+      "away_goals": 6,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -376,7 +400,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020015",
+      "pick": "away",
+      "winner": "away",
+      "home_goals": 7,
+      "away_goals": 9,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -412,7 +442,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020028",
+      "pick": "away",
+      "winner": "home",
+      "home_goals": 3,
+      "away_goals": 1,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -448,7 +484,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020027",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 1,
+      "away_goals": 4,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -484,7 +526,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020039",
+      "pick": "away",
+      "winner": "away",
+      "home_goals": 2,
+      "away_goals": 3,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -520,7 +568,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020040",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 4,
+      "away_goals": 1,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -556,7 +610,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020059",
+      "pick": "away",
+      "winner": "home",
+      "home_goals": 2,
+      "away_goals": 1,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -592,7 +652,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020057",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 0,
+      "away_goals": 4,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -628,7 +694,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020064",
+      "pick": "away",
+      "winner": "away",
+      "home_goals": 3,
+      "away_goals": 7,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -664,7 +736,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020077",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 2,
+      "away_goals": 1,
+      "decided_in": "SO"
     },
     {
       "season": "2026-27",
@@ -700,7 +778,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020078",
+      "pick": "away",
+      "winner": "away",
+      "home_goals": 2,
+      "away_goals": 5,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -736,7 +820,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020086",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 1,
+      "away_goals": 4,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -772,7 +862,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020096",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 2,
+      "away_goals": 7,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -808,7 +904,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020106",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 5,
+      "away_goals": 4,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -844,7 +946,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020113",
+      "pick": "away",
+      "winner": "home",
+      "home_goals": 7,
+      "away_goals": 1,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -880,7 +988,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020121",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 4,
+      "away_goals": 2,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -916,7 +1030,13 @@
       "close_odds_home": null,
       "close_odds_draw": null,
       "close_odds_away": null,
-      "close_odds_at": ""
+      "close_odds_at": "",
+      "game_id": "2026020122",
+      "pick": "home",
+      "winner": "away",
+      "home_goals": 2,
+      "away_goals": 3,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -952,7 +1072,13 @@
       "close_odds_home": 1.72,
       "close_odds_draw": 4.3,
       "close_odds_away": 3.3,
-      "close_odds_at": "2026-10-18T00:15:19.491784+00:00"
+      "close_odds_at": "2026-10-18T00:15:19.491784+00:00",
+      "game_id": "2026020134",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 6,
+      "away_goals": 2,
+      "decided_in": "REG"
     },
     {
       "season": "2026-27",
@@ -988,7 +1114,13 @@
       "close_odds_home": 1.72,
       "close_odds_draw": 4.1,
       "close_odds_away": 3.35,
-      "close_odds_at": "2026-11-05T22:14:53.280549+00:00"
+      "close_odds_at": "2026-11-05T22:14:53.280549+00:00",
+      "game_id": "2026020254",
+      "pick": "home",
+      "winner": "home",
+      "home_goals": 5,
+      "away_goals": 4,
+      "decided_in": "OT"
     },
     {
       "season": "2026-27",
@@ -1024,7 +1156,13 @@
       "close_odds_home": 3.95,
       "close_odds_draw": 4.2,
       "close_odds_away": 1.65,
-      "close_odds_at": "2026-11-19T23:12:19.698594+00:00"
+      "close_odds_at": "2026-11-19T23:12:19.698594+00:00",
+      "game_id": "2026020355",
+      "pick": "away",
+      "winner": "away",
+      "home_goals": 1,
+      "away_goals": 4,
+      "decided_in": "REG"
     }
   ]
 }

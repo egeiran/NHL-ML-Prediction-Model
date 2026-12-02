@@ -133,8 +133,11 @@ def install_stubs(teams_with_data=None):
 
     from live import live_feature_builder as lfb
 
+    import predictions_log
+
     rs.get_team_recent_games = get_recent
     lfb.plays_on = plays_on
+    predictions_log.fetch_schedule = lambda first, last, get_json=None: []
     rs.get_nhl_matches_range = fake_odds
     # Diskcachen omgås så testen ikke plukker opp ekte data.
     rs.get_cached_team_games = lambda abbr: None
@@ -223,6 +226,8 @@ def test_full_export(tmp: Path):
         "value-report.json",
         "portfolio.json",
         "portfolio-all.json",
+        "predictions.json",
+        "accuracy.json",
         "matchups.json",
         "elo.json",
         "shadow.json",
@@ -252,6 +257,16 @@ def test_full_export(tmp: Path):
     assert strategy["params"]["target_bets"] == 150
     assert {"summary", "status", "rows", "portfolio_same_period"} <= set(strategy)
     assert isinstance(strategy["rows"], list)
+
+    # Prognosene: formen forsiden og Resultater leser. Innholdet i
+    # data/predictions.csv rulles hver dag; reglene testes i test_predictions.py.
+    predictions = files["predictions.json"]
+    assert {"season", "rows", "upcoming", "next_days"} <= set(predictions)
+    assert all(r["final"] and r["winner"] in {"home", "away"} for r in predictions["rows"])
+    assert not any(r["final"] for r in predictions["upcoming"])
+    assert {"coverage", "all", "same", "calibration"} <= set(files["accuracy.json"])
+    assert all(0 < m["prob_ml_home"] < 1 for m in matchups["matchups"].values())
+    assert all({"pick", "winner", "game_id"} <= set(b) for b in files["portfolio.json"]["bets"])
 
     # portfolio.json er nyeste sesong; portfolio-all.json er hele historikken,
     # som er det /modell og fasiten i stake_truth.json regner på.

@@ -40,11 +40,13 @@ import argparse
 import contextlib
 import io
 import itertools
+import json
 import math
 import os
 import sys
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -55,6 +57,7 @@ from sklearn.linear_model import LogisticRegression, PoissonRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from accuracy import CALIBRATION_EDGES
 from utils.elo import EloConfig, compute_elo_state
 from utils.game_history import add_back_to_back, historical_frame, load_games
 
@@ -389,6 +392,28 @@ def tune_elo(games: pd.DataFrame) -> Tuple[TuneConfig, List[Tuple[float, TuneCon
     return results[0][1], results
 
 
+def site_backtest(ref: pd.DataFrame, seasons: Sequence[int]) -> Dict[str, object]:
+    """
+    Treff på vinner inkl. OT og kalibrering for dagens modell (M1), slik sida
+    viser dem. `p` er sjansen modellen ga laget den trodde mest på.
+    """
+    p, home_won = ref["p_ml"].to_numpy(), ref["y_ml"].to_numpy() == 1
+    hit = (p >= 0.5) == home_won
+    sure = np.maximum(p, 1 - p)
+    points = []
+    for low, high in zip(CALIBRATION_EDGES, CALIBRATION_EDGES[1:]):
+        mask = (sure >= low) & (sure < high)
+        if mask.any():
+            points.append({"p": round(float(sure[mask].mean()), 4),
+                           "won": round(float(hit[mask].mean()), 4), "n": int(mask.sum())})
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "first_season": int(min(seasons)), "last_season": int(max(seasons)),
+        "n": int(len(ref)), "model_hits": int(hit.sum()), "home_hits": int(home_won.sum()),
+        "calibration": points,
+    }
+
+
 def fmt(x: Optional[float], d: int = 4) -> str:
     return "–" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{d}f}".replace(".", ",")
 
@@ -398,6 +423,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--with-api", action="store_true", help="ta med NHL-APIet (2020/21 →)")
     ap.add_argument("--moneypuck", type=Path, help="sti til MoneyPuck all_teams.csv")
     ap.add_argument("--out", type=Path, default=Path(os.environ.get("NHL_MODEL_EVAL_MD") or DEFAULT_OUT))
+    ap.add_argument("--site-json", type=Path,
+                    help="skriv treffprosent og kalibrering for M1 hit (bare den månedlige fullkjøringen)")
     ap.add_argument("--skip-tuning", action="store_true", help="hopp over Elo-gridsøket (rask kjøring)")
     args = ap.parse_args(argv)
     t0 = time.time()
@@ -540,6 +567,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         lines += ["_M5 (MoneyPuck) er ikke med i denne kjøringen; kjør med `--moneypuck all_teams.csv`._", ""]
     lines.append(f"_Kjøretid {time.time() - t0:.0f} s._")
+
+    if args.site_json:
+        args.site_json.write_text(
+            json.dumps(site_backtest(results["M1"], test_seasons), indent=2) + "\n", encoding="utf-8")
 
     report = "\n".join(lines) + "\n"
     print(report)
