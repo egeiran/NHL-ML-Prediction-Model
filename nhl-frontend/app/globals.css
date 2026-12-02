@@ -89,10 +89,12 @@ body {
  * krymper hele `main` med 10px i det en side blir høyere enn vinduet, og siden
  * skallet er sentrert flytter alt innhold seg 5px sidelengs. Det er nok til at
  * to lagparinger på Kampanalyse måler ulikt bare fordi den ene har én
- * formkamp mer. Renna reserveres derfor alltid.
+ * formkamp mer. Rullefeltet står derfor alltid. `scrollbar-gutter: stable` er
+ * ikke nok: i Chrome på Mac reserverer den ingenting for et `::-webkit-scrollbar`
+ * (målt: 390 mot 380px mellom to faner på /verdi).
  */
 html {
-  scrollbar-gutter: stable;
+  overflow-y: scroll;
 }
 
 body {
@@ -198,7 +200,11 @@ a:focus-visible,
   padding: 0 var(--shell-pad);
 }
 
+/* `width: 100%` er ikke pynt: `main` er flex-barn i en kolonne, og auto-margene
+ * slår av `align-items: stretch`. Uten den krymper siden til innholdet sitt, og
+ * bredden hopper når en fane eller rute har smalere innhold. */
 main {
+  width: 100%;
   max-width: var(--shell-max);
   margin: 0 auto;
   padding: 0 var(--shell-pad) 96px;
