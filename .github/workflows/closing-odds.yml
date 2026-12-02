@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write  # trengs for å pushe bet_history.csv / bet_shadow.csv
+  actions: write   # trengs for å starte den daglige jobben på nytt
 
 jobs:
   closing-odds:
@@ -63,11 +64,17 @@ jobs:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python market_shadow.py --job closing
 
+      # Kamper som ble låst uten odds, får Norsk Tippings odds når den kommer.
+      - name: Fill missing odds in prediction log
+        working-directory: NHL
+        continue-on-error: true
+        run: python predictions_log.py --odds-only
+
       - name: Commit and push changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add NHL/data/bet_history.csv NHL/data/bet_shadow.csv NHL/data/odds
+          git add NHL/data/bet_history.csv NHL/data/bet_shadow.csv NHL/data/predictions.csv NHL/data/odds
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
@@ -75,6 +82,25 @@ jobs:
           git commit -m "chore: sluttodds for kveldens kamper"
           git pull --rebase --autostash
           git push
+
+      # Morgenkjøringen går av og til før NT har odds, eller uteblir. Har NT odds
+      # nå på en kamp som mangler i bet-loggene, startes den daglige jobben på
+      # nytt. Den venter i bet-ledger-køen til denne er ferdig. Køen holder bare
+      # én ventende kjøring; blir omkjøringen fortrengt, spør neste
+      # closing-kjøring på nytt.
+      - name: Check for games priced after the daily run
+        id: retry
+        if: github.ref == 'refs/heads/main'
+        working-directory: NHL
+        continue-on-error: true
+        run: python odds_retry.py
+
+      - name: Start daily job again
+        if: steps.retry.outputs.retry == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run daily-bet-update.yml --ref main -f retry=true
 
       - name: Fail if market snapshot crashed
         if: steps.market_shadow.outcome == 'failure'
