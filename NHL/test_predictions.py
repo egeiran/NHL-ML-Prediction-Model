@@ -146,6 +146,19 @@ def test_the_bet_row_replaces_a_live_prediction():
     assert rows[0]["source"] == "bet_log" and rows[0]["p_home"] == 0.48 and pl.has_odds(rows[0])
 
 
+def test_the_bet_row_wins_even_when_the_game_has_started():
+    """Feilet prognosesteget i kjøringen som la inn spillet, rettes det i neste."""
+    rows = []
+    games = schedule(raw_game(1, "2026-12-03T01:00:00Z"))
+    pl.update(rows, games, NOW, predict=lambda g: (0.40, 0.232, 0.368), model_meta=META)
+    after = NOW + timedelta(hours=20)
+    late = ledger_entry(created="2026-12-03T05:00:00")
+    pl.update(rows, games, after, ledger=[late], model_meta=META)
+    assert rows[0]["source"] == "live", "en rad fra etter start teller ikke"
+    pl.update(rows, games, after, ledger=[ledger_entry()], model_meta=META)
+    assert rows[0]["source"] == "bet_log" and rows[0]["p_home"] == 0.48
+
+
 def test_ledger_match_handles_the_norwegian_date():
     """Samme lag møtes igjen: kampen kobles på tid, ikke på første treff."""
     entries = [

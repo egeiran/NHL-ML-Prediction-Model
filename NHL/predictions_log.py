@@ -337,7 +337,8 @@ def update(
     ferdige kamper uten prognose, og avregn. `predict` gir (hjemme, OT/SO, borte)
     for en kamp, eller None.
 
-    En kamp som er i gang, og har en prognose, røres ikke. `locked` teller
+    En kamp som er i gang, og har en prognose, røres ikke, med ett unntak: en
+    bet-rad skrevet før start går foran en «live»-prognose. `locked` teller
     kampene som fikk prognosen sin ført eller fornyet.
     """
     counts = {"settled": 0, "locked": 0, "missing": 0, "failed": 0}
@@ -352,6 +353,10 @@ def update(
             continue
         upcoming = not game["final"] and start > now
         if row is not None and not upcoming and (has_prediction(row) or row["source"] == "missing"):
+            # Feilet loggen i kjøringen som la inn spillet, står det en annen
+            # prognose her enn spillet bygger på. Bet-raden er også fra før start.
+            if row["source"] == "live":
+                lock_from_ledger(row, _ledger_match(index, game), model_meta)
             continue
         if upcoming and start > limit:
             continue
