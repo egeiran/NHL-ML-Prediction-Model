@@ -11,9 +11,9 @@ minutter. Loggen her har alle NHL-kamper, og vinneren inkludert overtid. Den er
 grunnlaget for treffsikkerheten på forsiden og i Resultater.
 
 Regler:
-  - En prognose låses før kampstart og endres aldri. Ligger kampen i en
-    bet-logg, brukes sannsynlighetene derfra, så en kamp har ett sett tall.
-    Ellers låses den når kampen starter innen 24 timer.
+  - En prognose låses når kampen starter innen 24 timer, og endres aldri.
+    Ligger kampen i en bet-logg, brukes sannsynlighetene derfra, så en kamp har
+    ett sett tall.
   - Kamper uten låst prognose etterfylles ikke. De føres med source "missing",
     slik at dekningen («433 av 444 kamper») kan vises.
   - Oddsen kan fylles inn fram til kampstart når den manglet. Prognosen røres
@@ -331,6 +331,10 @@ def update(
             continue
         start = _parse(game["start_time"])
         if start is None or game["cancelled"]:
+            continue
+        if not game["final"] and start > limit:
+            # Bet-loggene går tre dager fram, men et spill kan bli byttet ut fram
+            # til siste kjøring før kampen. Låses først da, så loggene er enige.
             continue
         candidate = row or _new_row(game)
         locked = lock_from_ledger(candidate, _ledger_match(index, game), model_meta)

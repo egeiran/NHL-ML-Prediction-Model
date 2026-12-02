@@ -112,6 +112,18 @@ def test_ledger_row_wins_and_must_predate_the_game():
     assert rows[0]["source"] == "missing", "en rad skrevet etter kampstart er ikke en prognose"
 
 
+def test_ledger_row_waits_for_the_horizon():
+    """Et skyggespill kan bli et ekte spill neste dag, med nye tall."""
+    rows = []
+    games = schedule(raw_game(1, "2026-12-04T09:00:00Z"))
+    early = ledger_entry(start="2026-12-04T10:00:00+01:00", model_home_win=0.40, model_away_win=0.368)
+    pl.update(rows, games, NOW, ledger=[early], model_meta=META)
+    assert rows == []
+    promoted = ledger_entry(start="2026-12-04T10:00:00+01:00", created="2026-12-03T08:30:00")
+    pl.update(rows, games, NOW + timedelta(days=1, hours=1), ledger=[promoted], model_meta=META)
+    assert rows[0]["p_home"] == 0.48
+
+
 def test_ledger_match_handles_the_norwegian_date():
     """Samme lag møtes igjen: kampen kobles på tid, ikke på første treff."""
     entries = [
