@@ -1,9 +1,9 @@
 # Blålinja — NHL-frontend (Next.js 15)
 
-Statisk Next.js-app som viser NHL-modellens value-rapport, portefølje,
-kalibrering, Elo og hele beslutningsloggen. All data leses fra ferdiggenerert
-JSON i `public/data/`, som den daglige GitHub Actions-workflowen i repo-rota
-committer. Se rotas `README.md` for modellen og pipelinen.
+Statisk Next.js-app som viser kveldens NHL-prognoser og hvor ofte modellen treffer.
+All data leses fra ferdiggenerert JSON i `public/data/`, som den daglige GitHub
+Actions-workflowen i repo-rota committer. Se rotas `README.md` for modellen og
+pipelinen.
 
 ## 📦 Kom i gang
 Krav: Node 20+.
@@ -21,39 +21,33 @@ actions, route handlers eller `fs` i komponenter. `lib/data.ts` henter
 | Miljøvariabel | Virkning |
 | --- | --- |
 | `NEXT_PUBLIC_BASE_PATH` | Prefiks når siten mountes under en underkatalog. Leses av både `next.config.ts` og `lib/data.ts`. |
-| `NEXT_PUBLIC_API_BASE` | Peker datalaget mot en kjørende FastAPI-backend i stedet for JSON-filene. Statisk modus er det prod bruker; API-sporet er for lokal utvikling. |
 
-Tersklene appen viser (`value_min`, `draw_value_min`, `max_odds`) kommer fra
-`meta.json`. Python er sannheten — de skal aldri skrives inn i komponentene.
+## 🖥️ Sidene
+`components/skall/nav.ts` er eneste kilde for menyen.
 
-## 🖥️ Skjermene
-Sju ruter, i navrekkefølge (`components/shell/nav.ts` er eneste kilde):
-
-| Rute | Skjerm | Viser |
-| --- | --- | --- |
-| `/` | Oversikt | Dagens spill, kurven og de siste avgjorte |
-| `/verdi` | Verdi i dag | Value-rapporten for kampprogrammet, med EV-terskelslider |
-| `/kamp` | Kampanalyse | Sett to lag mot hverandre |
-| `/historikk` | Historikk | Hvert spill som er lagt inn, med filtre og sortering |
-| `/elo` | Elo | Ligaen rangert etter rating, med parametere og datagrunnlag |
-| `/modell` | Modell | Kalibrering, EV-/odds-kvartiler, innsatssimulator og åpne funn |
-| `/skygge` | Skyggelogg | Kampene som røk på en terskel, avregnet som ekte spill |
+| Rute | Viser |
+| --- | --- |
+| `/` | Kveldens prognoser og sesongens treff |
+| `/resultater` | Alle prognosene, og porteføljen med `?visning=portefolje` |
+| `/modellen` | Kalibrering, Elo-linja med fri kampanalyse (`?hjemme=BOS&borte=TOR`), uenighetene med Norsk Tipping |
+| `/kamp?id=` | Kampanalysen for én av kveldens kamper |
 
 ## 📂 Viktige filer
-- `app/` – én mappe per rute; skjermene selv ligger i `components/`.
-- `components/shell/` – header, footer og de to navene.
-- `components/ui/` – delte primitiver (tilstander, piller, EV-terskelkontrollen).
-- `lib/analysis.ts` – kalibrering, kvantilbøtter, bootstrap og innsatsregler.
-- `lib/data.ts` – datalaget (statisk JSON eller API).
+- `app/` – én mappe per rute; innholdet ligger i `components/`.
+- `app/globals.css` – alle farger og skriftstørrelser.
+- `components/kveld/overgang.ts` – prikkene fra maske til linje til rutenett.
+- `lib/prognoser.ts` – rene funksjoner over prognosene.
+- `lib/data.ts`, `lib/use-data.ts` – datalasting.
 - `lib/format.ts` – all tallformatering. Ingen komponent formaterer selv.
-- `types/index.ts` – typene for JSON-payloadene.
+- `lib/analysis.ts` – kalibrering og innsatsregler. Brukes av fasittesten, ikke av sidene.
+- `types/index.ts` – typene for JSON-filene.
 
 ## 🛠️ Scripts
 - `npm run dev` – utviklingsserver.
 - `npm run build` – statisk eksport til `out/`. Det er hele produksjonsbygget; det finnes ingen `npm start` for en `output: 'export'`-app.
 - `npm run lint` – ESLint. `npm run typecheck` – `tsc --noEmit`.
-- `npm test` – de tre enhetstestene. `test:analysis` måler `lib/analysis.ts` mot fasiten i `docs/blalinja/stake_truth.json`, som regenereres av den daglige workflowen.
+- `npm test` – enhetstestene. `test:prognoser` tester reglene og at `predictions.json` og `accuracy.json` er enige. `test:analysis` måler `lib/analysis.ts` mot fasiten i `docs/blalinja/stake_truth.json`, som regenereres av den daglige workflowen.
 
 ## 🧰 Stack
-Next.js 15 (App Router), React 19, TypeScript strict, Tailwind CSS v4,
-lucide-react. Fontene er selvhostet via `next/font/google`.
+Next.js 15 (App Router), React 19, TypeScript strict, Tailwind CSS v4 og CSS
+Modules. Skrifta (Mona Sans) er selvhostet via `next/font/google`.

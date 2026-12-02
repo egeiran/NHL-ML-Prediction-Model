@@ -1,5 +1,28 @@
 # Blålinja — bindende beslutninger for alle byggeagenter
 
+> **Desember 2026: nytt uttrykk og tre sider.** Utseendet følger ikke lenger
+> handoffen i `docs/design_handoff_blalinja_frontend/`. Punkt 2, 3 og 6 og
+> avsnittene merket *Utgått* under er erstattet av dette:
+>
+> - **Målgruppe:** folk som skal se hva modellen kan. Forsiden er kveldens
+>   prognoser; porteføljen er en visning i Resultater.
+> - **Sider:** `/`, `/resultater`, `/modellen`, pluss `/kamp?id=` fra en kamp.
+>   Gamle adresser videresendes i nettleseren (`components/ui/Videresend.tsx`).
+> - **Treff** = laget modellen trodde mest på, vant inkludert overtid. Modellen
+>   vises aldri uten Norsk Tipping på de samme kampene, og backtest merkes som
+>   backtest. Tallene kommer fra `accuracy.json`.
+> - **Prognoser** vises for alle grunnseriekamper, også uten odds. De låses før
+>   kampstart i `NHL/data/predictions.csv` og etterfylles ikke.
+> - **Fjernet:** EV-slideren, innsatssimulatoren, kurvelabben, skygge- og
+>   markedsskjermen. `lib/analysis.ts` og fasittesten står, fordi den daglige
+>   jobben bruker dem.
+> - **Uttrykk:** én bred, lett skrift (Mona Sans), lys flate, ett mørkt felt, blått
+>   bare for modellen. Fylt prikk = traff, tom ring = bom; ingen rødfarge. Alle
+>   farger står i `app/globals.css`. Ingen NHL-logoer.
+> - **Bevegelse:** rullingen bestemmer når en overgang skjer, men den spilles
+>   ferdig. Ingen mellomtilstand å stoppe i. Under 700 px og med redusert
+>   bevegelse står alt stille.
+
 Les dette FØRST. Det overstyrer alt annet ved konflikt, bortsett fra der det
 eksplisitt peker videre til handoffen.
 
@@ -19,9 +42,9 @@ eksplisitt peker videre til handoffen.
 1. **Ingen database, ingen hostet API.** Next.js `output: 'export'`, statisk på
    Vercel. All data leses fra `public/data/*.json` med `fetch`. Ingen route
    handlers, ingen server actions, ingen `fs` i komponenter.
-2. **Full erstatning.** Dagens `app/page.tsx` og alt i `components/` slettes.
+2. *Utgått.* **Full erstatning.** Dagens `app/page.tsx` og alt i `components/` slettes.
    Ingen bakoverkompatibilitet, ingen `/gammel`-rute.
-3. **Sju ekte ruter:** `/`, `/verdi`, `/kamp`, `/historikk`, `/elo`, `/modell`,
+3. *Utgått.* **Sju ekte ruter:** `/`, `/verdi`, `/kamp`, `/historikk`, `/elo`, `/modell`,
    `/skygge`. Ikke lokal state for navigasjon.
 4. **Kvantilbøtter, ikke faste bøtter**, i all kalibrering. Issue #7 vinner over
    handoffens `bins = [[.25,.32], ...]`. Begrunnelse: utvalget er skjevt, faste
@@ -37,7 +60,7 @@ eksplisitt peker videre til handoffen.
    ikke viser. Post-mortemen står i `PROBLEMS.md`, som er stedet for den slags.
    Frontend skal ikke ha noe Utah-spesifikt igjen utover lagnavnet i
    `lib/teams.ts`.
-6. **EV-terskel**: Python er sannheten (`NHL_VALUE_MIN`, default `0.15`).
+6. *Slideren er utgått; Python er fortsatt sannheten.* **EV-terskel**: Python er sannheten (`NHL_VALUE_MIN`, default `0.15`).
    Eksporteres til `meta.json` som `value_min`. Frontend bruker den som
    *default* for brukerinnstillingen, som er en slider 5–45 %, steg 1,
    persistert i `localStorage`. Når brukerens verdi avviker fra pipelinens skal
@@ -65,20 +88,20 @@ eksplisitt peker videre til handoffen.
   bruk **CSS Modules** (`Foo.module.css`) for alt som blir stygt som
   utility-suppe. Det er eksplisitt tillatt av handoffen. Tokens ligger som CSS
   custom properties i `globals.css`.
-- **Fonter via `next/font/google`**, selvhostet: Instrument Serif (400, 400
+- *Utgått.* **Fonter via `next/font/google`**, selvhostet: Instrument Serif (400, 400
   italic), IBM Plex Sans (400, 500, 600), IBM Plex Mono (400, 500). Ikke
   `<link>` til Google Fonts.
 - **TypeScript strict.** Ingen `any`, ingen `@ts-ignore`, ingen
   `eslint-disable` uten begrunnelse i kommentar.
 - **`npm run lint` og `npm run build` må passere.** Verifiser før du melder
   ferdig.
-- **Ingen `border-radius`. Ingen `box-shadow`** (unntatt `inset 0 -2px 0` som
+- *Utgått.* **Ingen `border-radius`. Ingen `box-shadow`** (unntatt `inset 0 -2px 0` som
   nav-understrek). Alle hjørner er 0.
-- **`:focus-visible { outline: 2px solid #0E4B47; outline-offset: 2px }`** på
+- *Utgått (fargen er `--bla`, 3px).* **`:focus-visible { outline: 2px solid #0E4B47; outline-offset: 2px }`** på
   alt interaktivt. Aldri nettleserens default fjernet uten erstatning.
 - Minimum tap-target 44px på mobil.
 
-## Filsoneiering — IKKE rør filer utenfor din sone
+## Utgått: filsoneiering — IKKE rør filer utenfor din sone
 
 Flere agenter jobber samtidig. Å skrive i en annen agents fil ødelegger arbeidet
 deres. Hvis du trenger en endring i en delt fil: **ikke gjør den** — rapporter
@@ -101,7 +124,7 @@ Delte filer (kun grunnmur-agenten eier disse):
 - Mellomrom foran `%`: `33,7 %`.
 - Penger får ` kr` som suffiks i brødtekst; i tabellkolonner ligger enheten i
   kolonneoverskriften.
-- **Hvert eneste tall settes i IBM Plex Mono.** Unntak: bevisste
+- *Utgått.* **Hvert eneste tall settes i IBM Plex Mono.** Unntak: bevisste
   display-figurer i Instrument Serif (hero-total, EV på spillkort, de tre
   kalibreringstallene, sannsynlighetene i Kampanalyse, Skyggelogg-tallene).
 
@@ -145,7 +168,7 @@ grunnserien, så modellen predikerte der på frosne ratings. Se `PROBLEMS.md`.
 - `bets[]` har `created_at`/`updated_at` i tillegg til feltene i `BetEntry`.
 - Alle spill har `stake = 100`. Derfor ingen innsatskolonne i Historikk.
 
-## Undertrykkingsregler på Oversikt — ikke «forbedre» dem
+## Utgått: undertrykkingsregler på Oversikt — ikke «forbedre» dem
 
 Designet er bygget for å ikke smigre dataen. Dette er bevisst:
 
