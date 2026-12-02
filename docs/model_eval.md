@@ -1,6 +1,6 @@
 # Modellevaluering (walk-forward)
 
-_Generert av `NHL/evaluate_models.py` på 29918 grunnseriekamper (game.csv + NHL-APIet). Testsesonger: 2015/16, 2016/17, 2017/18, 2018/19, 2019/20, 2020/21, 2021/22, 2022/23, 2023/24, 2024/25, 2025/26, 13524 kamper. Hver sesong er testet med modellen trent på alle sesongene før._
+_Generert av `NHL/evaluate_models.py` på 30050 grunnseriekamper (game.csv + NHL-APIet). Testsesonger: 2015/16, 2016/17, 2017/18, 2018/19, 2019/20, 2020/21, 2021/22, 2022/23, 2023/24, 2024/25, 2025/26, 13524 kamper. Hver sesong er testet med modellen trent på alle sesongene før._
 
 Log loss: lavere er bedre. Δ er forskjellen mot M1 (dagens modell) per kamp med parret bootstrap, 95 %-intervall. Negativ Δ betyr bedre enn i dag. Kalibreringsstigning 1,0 = perfekt; under 1 = overkonfident.
 
@@ -59,4 +59,4 @@ Log loss: lavere er bedre. Δ er forskjellen mot M1 (dagens modell) per kamp med
 
 _xG-, skudd- og keeperdata: [MoneyPuck.com](https://moneypuck.com) (fri for ikke-kommersiell bruk)._
 
-_Kjøretid 161 s._
+_Kjøretid 123 s._
