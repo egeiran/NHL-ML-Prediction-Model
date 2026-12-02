@@ -104,6 +104,10 @@
   stroke-width: 4;
 }
 
+.linje path {
+  transition: opacity 0.3s;
+}
+
 .sesong {
   background: var(--slate);
   color: var(--hvit);
