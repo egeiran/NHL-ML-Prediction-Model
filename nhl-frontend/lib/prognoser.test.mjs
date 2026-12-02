@@ -67,6 +67,15 @@ test('kvelden følger programmet, også når prognosene mangler', () => {
     assert.deepEqual([ingen.kamper.length, ingen.antall, ingen.siste], [0, 3, '2026-12-03T02:30:00Z']);
     assert.equal(P.erSnart(ingen, nå), true);
     assert.equal(P.erSnart(P.nesteKveld([], program.slice(2), nå), nå), false);
+    // Kvelden er i gang uten prognoser: da gjelder den neste.
+    const iGang = Date.parse('2026-12-03T01:00:00Z');
+    const neste = P.nesteKveld([kamp('9', '2026-12-03', '2026-12-04T00:00:00Z', 0.6)], program, iGang);
+    assert.deepEqual([neste.kamper.length, neste.antall, neste.siste], [1, 12, '2026-12-04T03:00:00Z']);
+    // En tidlig kamp er over og en sen mangler prognose: kvelden står.
+    const lørdag = [{ date: '2026-12-05', games: 2, first: '2026-12-05T18:00:00Z', last: '2026-12-06T03:00:00Z' }];
+    const tidlig = [kamp('5', '2026-12-05', '2026-12-05T18:00:00Z', 0.6)];
+    const sent = P.nesteKveld(tidlig, lørdag, Date.parse('2026-12-06T01:00:00Z'));
+    assert.deepEqual([sent.kamper.length, sent.antall], [1, 2]);
     // Programmet svarte ikke.
     assert.equal(P.nesteKveld(tre, [], nå).antall, 3);
     const tom = P.nesteKveld([], [], nå);

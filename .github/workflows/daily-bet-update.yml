@@ -1,4 +1,6 @@
 name: Daily Bet Update
+# odds_retry.py teller omkjøringene på denne tittelen.
+run-name: ${{ inputs.retry && 'Omkjøring' || 'Daily Bet Update' }}
 
 on:
   schedule:
@@ -231,7 +233,7 @@ jobs:
           # (site-dataen er utracket første gang den genereres).
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add NHL/data/bet_history.csv NHL/data/bet_below_threshold.csv NHL/data/bet_shadow.csv NHL/data/predictions.csv NHL/models/elo_ratings.json docs/predictions.png docs/TODAY.md docs/portfolio.png docs/daily_profit.png docs/elo.png docs/blalinja/stake_truth.json README.md nhl-frontend/public/data/*.json NHL/data/odds NHL/data/strategy_ml.csv
+          git add NHL/data/bet_history.csv NHL/data/bet_below_threshold.csv NHL/data/bet_shadow.csv NHL/data/predictions.csv NHL/data/predictions_run.json NHL/models/elo_ratings.json docs/predictions.png docs/TODAY.md docs/portfolio.png docs/daily_profit.png docs/elo.png docs/blalinja/stake_truth.json README.md nhl-frontend/public/data/*.json NHL/data/odds NHL/data/strategy_ml.csv
 
           if git diff --cached --quiet; then
             echo "No changes to commit"

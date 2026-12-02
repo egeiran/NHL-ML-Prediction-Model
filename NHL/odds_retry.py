@@ -14,8 +14,9 @@ kjører dette skriptet og starter «Daily Bet Update» med retry=true når
   - jobben er startet på nytt færre enn MAX_RETRIES ganger siden forrige faste
     kjøretid.
 
-Kjøringene leses fra stdin, slik `gh run list --json workflowName,status,event,
-createdAt` skriver dem. Er de ikke lesbare, startes ingenting.
+Kjøringene leses fra stdin, slik `gh run list --json workflowName,displayTitle,
+status,conclusion,createdAt` skriver dem. En omkjøring kjennes på tittelen
+(`run-name` i daily-bet-update.yml), og en som ble fortrengt, teller ikke. Er de ikke lesbare, startes ingenting.
 
 En omkjøring tar bare kamper som mangler i begge loggene, se
 bet_tracker.RETRY_RUN. Kamper som er låst, røres ikke.
@@ -35,6 +36,7 @@ from utils.value_utils import odds_complete
 
 MAX_RETRIES = 2
 DAILY_WORKFLOW = "Daily Bet Update"
+RETRY_TITLE = "Omkjøring"
 # Jobbene i bet-ledger-gruppa.
 LEDGER_WORKFLOWS = {DAILY_WORKFLOW, "Closing Odds"}
 WAITING = {"queued", "pending", "waiting", "requested"}
@@ -52,7 +54,8 @@ def blocked_by(runs: Iterable[Dict[str, Any]], now: datetime) -> Optional[str]:
         created = bt._parse_iso(run.get("createdAt"))
         if (
             run["workflowName"] == DAILY_WORKFLOW
-            and run.get("event") == "workflow_dispatch"
+            and str(run.get("displayTitle") or "").startswith(RETRY_TITLE)
+            and run.get("conclusion") != "cancelled"
             and created is not None
             and created >= since
         ):

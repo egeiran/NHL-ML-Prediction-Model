@@ -47,6 +47,8 @@ export interface KampDag {
 
 export interface PrognoseData {
     generated_at: string;
+    /** Når prognoseloggen sist ble ført. Eldre enn `generated_at` når den feilet. */
+    updated_at: string;
     season: string;
     /** Ferdige kamper med prognose, eldste først. */
     rows: Prognose[];

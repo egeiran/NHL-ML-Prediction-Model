@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +42,9 @@ from utils.value_utils import ml_from_three_way, odds_complete, ot_home_share
 
 BASE_DIR = Path(__file__).resolve().parent
 LOG_PATH = BASE_DIR / "data" / "predictions.csv"
+# Når loggen sist ble ført. Eksporten går også når loggen feilet, så
+# generated_at i site-dataen sier ikke om prognosene er ferske.
+RUN_PATH = BASE_DIR / "data" / "predictions_run.json"
 MODEL_PATH = BASE_DIR / "models" / "nhl_model.pkl"
 
 LOCK_HORIZON_HOURS = 48.0
@@ -94,6 +98,13 @@ def save(rows: Sequence[Row], path: Path = LOG_PATH) -> None:
         writer.writeheader()
         for row in ordered:
             writer.writerow({k: _fmt(row.get(k)) for k in FIELDS})
+
+
+def last_run(path: Path = RUN_PATH) -> Optional[str]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("run_at")
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def _fmt(value: Any) -> Any:
@@ -201,7 +212,8 @@ def _schedule_row(raw: Dict[str, Any], day: str) -> Optional[Row]:
         "home_abbr": to_display(home["abbrev"]),
         "away_abbr": to_display(away["abbrev"]),
         "final": final,
-        "cancelled": schedule_state in {"PPD", "CNCL", "SUSP"},
+        # SUSP er ikke med: den kampen er i gang, bare avbrutt.
+        "cancelled": schedule_state in {"PPD", "CNCL"},
         "home_goals": int(home["score"]) if final else None,
         "away_goals": int(away["score"]) if final else None,
         "decided_in": str((raw.get("gameOutcome") or {}).get("lastPeriodType") or "REG") if final else "",
@@ -222,24 +234,12 @@ def settle(rows: Iterable[Row], schedule: Sequence[Row]) -> int:
     """
     Fører resultatet. NHL teller straffevinneren som ett mål, så vinneren
     inkludert overtid er laget med flest mål – samme regel som strategy_ml.
-
-    En kamp som er utsatt, eller som ikke lenger står i programmet på dagen sin,
-    blir «postponed» til den dukker opp igjen med ny dato og samme id.
     """
     by_id = {g["game_id"]: g for g in schedule}
-    days = [g["date"] for g in schedule]
     settled = 0
     for row in rows:
-        if row["status"] == "final":
-            continue
         game = by_id.get(row["game_id"])
-        if game is None:
-            if days and min(days) <= row["date"] <= max(days):
-                row["status"] = "postponed"
-            continue
-        row["date"], row["start_time"] = game["date"], game["start_time"]
-        if not game["final"]:
-            row["status"] = "postponed" if game["cancelled"] else "scheduled"
+        if row["status"] == "final" or not game or not game["final"]:
             continue
         row.update({
             "status": "final",
@@ -250,6 +250,30 @@ def settle(rows: Iterable[Row], schedule: Sequence[Row]) -> int:
         })
         settled += 1
     return settled
+
+
+def _begun(row: Row, now: datetime) -> bool:
+    """Om kampen er i gang, også når den er avbrutt og har fått en ny dato."""
+    start = _parse(row["start_time"])
+    return row["status"] == "scheduled" and start is not None and start <= now
+
+
+def _follow_schedule(row: Row, game: Row, now: datetime) -> None:
+    """
+    Utsatt kamp: «postponed» til den står i programmet igjen. Flyttet kamp: ny
+    dato på samme id, og oddsen fra den gamle datoen gjelder ikke lenger.
+    """
+    if game["cancelled"]:
+        row["status"] = "postponed"
+        return
+    if _begun(row, now):
+        return
+    row["status"] = "scheduled"
+    old, new = _parse(row["start_time"]), _parse(game["start_time"])
+    if old and new and abs(new - old) > LEDGER_WINDOW:
+        for key in ("odds_home", "odds_draw", "odds_away", "home_b2b", "away_b2b"):
+            row[key] = None
+    row["date"], row["start_time"] = game["date"], game["start_time"]
 
 
 def _ledger_index(ledger: Iterable[Row]) -> Dict[tuple, List[Row]]:
@@ -339,9 +363,10 @@ def update(
 
     En kamp som er i gang, og har en prognose, røres ikke, med ett unntak: en
     bet-rad skrevet før start går foran en «live»-prognose. `locked` teller
-    kampene som fikk prognosen sin ført eller fornyet.
+    kampene som fikk prognosen sin ført eller fornyet, `live` de av dem som
+    modellen regnet nå.
     """
-    counts = {"settled": 0, "locked": 0, "missing": 0, "failed": 0}
+    counts = {"settled": 0, "locked": 0, "live": 0, "missing": 0, "failed": 0}
     by_id = {r["game_id"]: r for r in rows}
     index = _ledger_index(ledger)
     limit = now + timedelta(hours=horizon_hours)
@@ -349,9 +374,11 @@ def update(
     for game in schedule:
         row = by_id.get(game["game_id"])
         start = _parse(game["start_time"])
+        if row is not None and row["status"] != "final":
+            _follow_schedule(row, game, now)
         if start is None or game["cancelled"]:
             continue
-        upcoming = not game["final"] and start > now
+        upcoming = not game["final"] and start > now and not (row and _begun(row, now))
         if row is not None and not upcoming and (has_prediction(row) or row["source"] == "missing"):
             # Feilet loggen i kjøringen som la inn spillet, står det en annen
             # prognose her enn spillet bygger på. Bet-raden er også fra før start.
@@ -361,8 +388,6 @@ def update(
         if upcoming and start > limit:
             continue
         candidate = row or _new_row(game)
-        # Starttiden kan være flyttet siden raden ble skrevet.
-        candidate["date"], candidate["start_time"] = game["date"], game["start_time"]
         locked = lock_from_ledger(candidate, _ledger_match(index, game), model_meta)
         if not locked and predict is not None and upcoming:
             try:
@@ -374,6 +399,7 @@ def update(
             if probs:
                 _set_probs(candidate, probs, model_meta)
                 candidate["locked_at"], candidate["source"] = _utc(now), "live"
+                counts["live"] += 1
                 locked = True
         if locked:
             counts["locked"] += 1
@@ -397,8 +423,12 @@ def update(
     return counts
 
 
-def fill_odds(rows: Iterable[Row], games: Iterable[Row], now: datetime) -> int:
-    """Fyller inn NT-oddsen på kamper som manglet den, fram til kampstart."""
+def fill_odds(rows: Iterable[Row], games: Iterable[Row], now: datetime, refresh: bool = False) -> int:
+    """
+    Fyller inn NT-oddsen på kamper som manglet den, fram til kampstart. Med
+    `refresh` fornyes den også på «live»-rader. Den daglige kjøringen bruker det,
+    så modellen og Norsk Tipping måles på tall fra samme kjøring.
+    """
     index = _ledger_index(
         {**g, "start_time": g.get("startTime")} for g in games
         if odds_complete(g.get("odds_home"), g.get("odds_draw"), g.get("odds_away"))
@@ -406,7 +436,9 @@ def fill_odds(rows: Iterable[Row], games: Iterable[Row], now: datetime) -> int:
     filled = 0
     for row in rows:
         start = _parse(row["start_time"])
-        if row["status"] != "scheduled" or not has_prediction(row) or has_odds(row):
+        if row["status"] != "scheduled" or not has_prediction(row):
+            continue
+        if has_odds(row) and not (refresh and row["source"] == "live"):
             continue
         if start is None or start <= now:
             continue
@@ -504,13 +536,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         ledger=bt.load_history() + bt.load_shadow(),
         predict=_predictor(model), model_meta=meta, back_to_back=_back_to_back,
     )
-    filled = fill_odds(rows, _nt_games(), now)
+    filled = fill_odds(rows, _nt_games(), now, refresh=True)
     save(rows)
+    RUN_PATH.write_text(json.dumps({"run_at": _utc(now)}) + "\n", encoding="utf-8")
     print(
         f"Prognoseloggen: {counts['locked']} prognoser ført, {counts['settled']} avregnet, "
         f"{counts['missing']} ferdige uten prognose, odds fylt inn på {filled}"
     )
-    return 1 if counts["failed"] and not counts["locked"] else 0
+    return 1 if counts["failed"] and not counts["live"] else 0
 
 
 if __name__ == "__main__":

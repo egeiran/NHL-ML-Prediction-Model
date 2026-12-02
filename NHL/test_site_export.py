@@ -261,7 +261,7 @@ def test_full_export(tmp: Path):
     # Prognosene: formen forsiden og Resultater leser. Innholdet i
     # data/predictions.csv rulles hver dag; reglene testes i test_predictions.py.
     predictions = files["predictions.json"]
-    assert {"season", "rows", "upcoming", "next_days"} <= set(predictions)
+    assert {"season", "updated_at", "rows", "upcoming", "next_days"} <= set(predictions)
     assert all(r["final"] and r["winner"] in {"home", "away"} for r in predictions["rows"])
     assert not any(r["final"] for r in predictions["upcoming"])
     assert {"coverage", "all", "same", "calibration"} <= set(files["accuracy.json"])

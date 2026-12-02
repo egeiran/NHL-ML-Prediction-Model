@@ -279,6 +279,7 @@ def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict
         day["last"] = max(day["last"], game["start_time"])
     return {
         "generated_at": generated_at,
+        "updated_at": predictions_log.last_run() or generated_at,
         "season": season,
         "rows": [_prediction_row(r) for r in finished],
         "upcoming": [_prediction_row(r) for r in upcoming],

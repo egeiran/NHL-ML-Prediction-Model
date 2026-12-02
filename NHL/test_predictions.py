@@ -218,17 +218,70 @@ def test_postponed_game_is_not_tonight():
     assert rows[0]["p_home"] == 0.3, "prognosen fornyes før den nye datoen"
 
 
-def test_game_taken_off_the_schedule():
+def test_moved_game_drops_the_old_odds():
     rows = []
-    others = [raw_game(2, "2026-12-03T01:00:00Z", "UTA", "WPG")]
-    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z"), *others), NOW,
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
+              ledger=[ledger_entry()], model_meta=META)
+    rows[0].update({"home_b2b": 1, "away_b2b": 0})
+    moved = schedule(raw_game(1, "2026-12-05T20:00:00Z"), day="2026-12-05")
+    pl.update(rows, moved, NOW + timedelta(hours=8), model_meta=META)
+    assert not pl.has_odds(rows[0]) and rows[0]["home_b2b"] is None and rows[0]["date"] == "2026-12-05"
+    # En liten forskyvning samme kveld er samme kamp.
+    rows = []
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
+              ledger=[ledger_entry()], model_meta=META)
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T02:30:00Z")), NOW + timedelta(hours=8), model_meta=META)
+    assert pl.has_odds(rows[0]) and rows[0]["start_time"] == "2026-12-03T02:30:00Z"
+
+
+def test_suspended_game_keeps_the_prediction_from_before_start():
+    rows = []
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
               predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
-    pl.update(rows, schedule(*others), NOW + timedelta(hours=3), model_meta=META)
-    assert {r["game_id"]: r["status"] for r in rows} == {"1": "postponed", "2": "scheduled"}
-    # Et tomt svar fra NHL sier ingenting.
-    rows[0]["status"] = "scheduled"
-    pl.update(rows, [], NOW + timedelta(hours=3), model_meta=META)
+    before = dict(rows[0])
+    later = NOW + timedelta(days=1)
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z", schedule_state="SUSP")), later, model_meta=META)
+    resumed = schedule(raw_game(1, "2026-12-05T01:00:00Z"), day="2026-12-04")
+    for hours in (1, 5):
+        pl.update(rows, resumed, later + timedelta(hours=hours),
+                  predict=lambda g: (0.1, 0.2, 0.7), model_meta=META)
+        assert rows[0] == before
+    done = schedule(raw_game(1, "2026-12-05T01:00:00Z", state="OFF", hg=2, ag=1), day="2026-12-04")
+    pl.update(rows, done, later + timedelta(days=2), model_meta=META)
+    assert rows[0]["winner"] == "home" and rows[0]["p_home"] == 0.5
+
+
+def test_a_hole_in_the_schedule_changes_nothing():
+    rows = []
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
+              predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
+    around = schedule(raw_game(8, "2026-12-01T01:00:00Z", "UTA", "WPG"), day="2026-11-30") \
+        + schedule(raw_game(9, "2026-12-08T01:00:00Z", "UTA", "WPG"), day="2026-12-07")
+    pl.update(rows, around, NOW + timedelta(hours=3), model_meta=META)
     assert rows[0]["status"] == "scheduled"
+
+
+def test_odds_follow_the_model_run():
+    rows = []
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
+              predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
+    nt = lambda home, away: [{"home_abbr": "STL", "away_abbr": "PIT", "odds_home": home,  # noqa: E731
+                              "odds_draw": 3.9, "odds_away": away, "startTime": "2026-12-03T02:00:00+01:00"}]
+    pl.fill_odds(rows, nt(2.40, 2.45), NOW, refresh=True)
+    pl.fill_odds(rows, nt(2.70, 2.10), NOW + timedelta(hours=9))
+    assert pl.market_pick(rows[0]) == "home", "closing-jobben fyller bare hull"
+    pl.fill_odds(rows, nt(2.70, 2.10), NOW + timedelta(hours=12), refresh=True)
+    assert pl.market_pick(rows[0]) == "away", "den daglige kjøringen fornyer"
+
+
+def test_a_total_outage_is_not_hidden_by_bet_rows():
+    def down(game):
+        raise RuntimeError("NHL-APIet svarer ikke")
+
+    counts = pl.update([], schedule(
+        raw_game(1, "2026-12-03T01:00:00Z"), raw_game(2, "2026-12-03T02:00:00Z", "UTA", "WPG"),
+    ), NOW, ledger=[ledger_entry()], predict=down, model_meta=META)
+    assert (counts["locked"], counts["live"], counts["failed"]) == (1, 0, 1)
 
 
 def test_equal_odds_is_no_favourite():
@@ -414,18 +467,21 @@ def test_retry_stops_at_the_next_daily_run():
     assert not bt.within_retry_window(tomorrow, late), "morgendagens kamper venter på kveldens resultater"
 
 
-def run_row(created, event="workflow_dispatch", status="completed", name="Daily Bet Update"):
-    return {"workflowName": name, "status": status, "event": event, "createdAt": created}
+def run_row(created, title="Omkjøring", status="completed", name="Daily Bet Update", conclusion="success"):
+    return {"workflowName": name, "displayTitle": title, "status": status,
+            "conclusion": conclusion, "createdAt": created}
 
 
 def test_retry_is_capped_per_day():
     night = datetime(2026, 12, 3, 1, 40, tzinfo=timezone.utc)
     runs = [
-        run_row("2026-12-02T08:20:00Z", event="schedule"),
+        run_row("2026-12-02T08:20:00Z", title="Daily Bet Update"),
+        run_row("2026-12-02T12:00:00Z", title="Daily Bet Update"),
         run_row("2026-12-02T16:45:00Z"),
+        run_row("2026-12-02T19:45:00Z", conclusion="cancelled"),
         run_row("2026-12-01T20:00:00Z"),
-        run_row("2026-12-02T16:40:00Z", event="schedule", name="Closing Odds", status="in_progress"),
-        run_row("2026-12-02T17:00:00Z", name="Tests", status="queued"),
+        run_row("2026-12-02T16:40:00Z", title="Closing Odds", name="Closing Odds", status="in_progress"),
+        run_row("2026-12-02T17:00:00Z", title="Tests", name="Tests", status="queued"),
     ]
     assert odds_retry.blocked_by(runs, night) is None
     assert odds_retry.blocked_by(runs + [run_row("2026-12-02T22:45:00Z")], night), "taket gjelder over midnatt"
@@ -434,7 +490,7 @@ def test_retry_is_capped_per_day():
 def test_retry_never_pushes_out_a_waiting_run():
     for name in ("Daily Bet Update", "Closing Odds"):
         for status in ("queued", "pending", "waiting"):
-            runs = [run_row("2026-12-02T16:39:00Z", event="schedule", status=status, name=name)]
+            runs = [run_row("2026-12-02T16:39:00Z", title=name, status=status, name=name, conclusion="")]
             assert odds_retry.blocked_by(runs, NOW)
 
 

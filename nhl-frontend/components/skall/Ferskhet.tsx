@@ -12,7 +12,7 @@ export function Oppdatert() {
     if (!data) return null;
     return (
         <span className={styles.oppdatert}>
-            Oppdatert {dagMåned(data.generated_at)} kl. {klokke(data.generated_at)}.
+            Oppdatert {dagMåned(data.updated_at)} kl. {klokke(data.updated_at)}.
         </span>
     );
 }
@@ -21,10 +21,10 @@ export function Oppdatert() {
 export function Foreldet() {
     const { data } = useData('prognoser');
     const [nå] = useState(() => Date.now());
-    if (!data || !erForeldet(data.generated_at, nå)) return null;
+    if (!data || !erForeldet(data.updated_at, nå)) return null;
     return (
         <p role="status" className={`kant ${styles.foreldet}`}>
-            Tallene er fra {dagMåned(data.generated_at)}. De er ikke oppdatert siden.
+            Tallene er fra {dagMåned(data.updated_at)}. De er ikke oppdatert siden.
         </p>
     );
 }

@@ -38,8 +38,12 @@ export function traff(p: Prognose): boolean {
 export function kveldens(kommende: readonly Prognose[], nå: number): Prognose[] {
     const aktuelle = kommende.filter((p) => Date.parse(p.start_time) > nå - KAMPLENGDE);
     const dag = aktuelle.map((p) => p.date).sort()[0];
-    return kommende
-        .filter((p) => p.date === dag)
+    return sorter(kommende.filter((p) => p.date === dag));
+}
+
+function sorter(kamper: readonly Prognose[]): Prognose[] {
+    return kamper
+        .slice()
         .sort((a, b) => a.start_time.localeCompare(b.start_time) || a.game_id.localeCompare(b.game_id));
 }
 
@@ -63,7 +67,13 @@ export function nesteKveld(
     nå: number,
 ): Kveld {
     const medPrognose = kveldens(kommende, nå);
-    const dag = program.find((d) => Date.parse(d.last) > nå - KAMPLENGDE);
+    const påDag = (dato: string) => sorter(kommende.filter((k) => k.date === dato));
+    // En kveld som er i gang uten prognoser, får ingen. Da gjelder neste.
+    const dag = program.find(
+        (d) =>
+            Date.parse(d.last) > nå - KAMPLENGDE &&
+            (Date.parse(d.first) > nå || påDag(d.date).length > 0),
+    );
     if (!dag || (medPrognose.length && medPrognose[0].date < dag.date)) {
         return {
             kamper: medPrognose,
@@ -72,7 +82,7 @@ export function nesteKveld(
             siste: medPrognose[medPrognose.length - 1]?.start_time ?? null,
         };
     }
-    const kamper = medPrognose.filter((k) => k.date === dag.date);
+    const kamper = påDag(dag.date);
     return { kamper, antall: Math.max(dag.games, kamper.length), første: dag.first, siste: dag.last };
 }
 
