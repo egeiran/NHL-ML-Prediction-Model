@@ -7,13 +7,14 @@ import { Tilstand } from '@/components/ui/Tilstand';
 import { Valgrad } from '@/components/ui/Valgrad';
 import { dagMåned, klokke, kveldEtikett, nf, odds, pc, tallord } from '@/lib/format';
 import {
+    erSnart,
     favoritt,
-    kveldens,
     kveldslinje,
-    medOdds,
-    nesteDag,
+    nesteKveld,
     prosenter,
+    sammenlignbare,
     sikreste,
+    type Kveld as Kveldsdata,
 } from '@/lib/prognoser';
 import { lagNavn } from '@/lib/teams';
 import { useData } from '@/lib/use-data';
@@ -40,8 +41,8 @@ export function Kveld() {
 
     const data = prognoser.data;
     const klar = data !== null && (treff.data !== null || treff.feil);
-    const kamper = data ? kveldens(data.upcoming, nå) : [];
-    const ferdige = data ? medOdds(data.rows) : [];
+    const kveld = data ? nesteKveld(data.upcoming, data.next_days, nå) : null;
+    const ferdige = data ? sammenlignbare(data.rows) : [];
 
     useEffect(() => {
         if (!klar || !rot.current || !maske.current) return;
@@ -55,8 +56,9 @@ export function Kveld() {
         });
     }, [klar]);
 
-    if (!data || !klar) return <Tilstand feil={prognoser.feil} provIgjen={prognoser.provIgjen} />;
+    if (!data || !kveld || !klar) return <Tilstand feil={prognoser.feil} provIgjen={prognoser.provIgjen} />;
 
+    const { kamper } = kveld;
     const spill = new Map(
         (portefolje.data?.bets ?? [])
             .filter((s) => s.status === 'pending' && s.game_id)
@@ -64,7 +66,6 @@ export function Kveld() {
     );
     const antallSpill = kamper.filter((k) => spill.has(k.game_id)).length;
     const beste = sikreste(kamper);
-    const neste = nesteDag(data.next_days, nå);
 
     return (
         <div ref={rot} className={styles.rot}>
@@ -72,15 +73,7 @@ export function Kveld() {
                 høy
                 tittel={beste ? `${lagNavn(favoritt(beste).lag)} vinner.` : 'En modell som tipper NHL.'}
                 stort={beste ? `${favoritt(beste).prosent} %` : null}
-                tekst={
-                    beste
-                        ? `En modell som tipper NHL-kamper. ${antallKamper(kamper.length)} ${kveldEtikett(
-                              kamper[kamper.length - 1].start_time,
-                          )}${antallSpill ? `, ${tallord(antallSpill)} spill over terskel` : ''}.`
-                        : neste
-                          ? `Ingen kamper i kveld. Neste: ${antallKamper(neste.games)} ${kveldEtikett(neste.last)}.`
-                          : 'Ingen kamper den neste uka.'
-                }
+                tekst={`${beste ? 'En modell som tipper NHL-kamper. ' : ''}${undertekst(kveld, antallSpill, nå)}`}
                 høyre={
                     <div
                         ref={maske}
@@ -116,6 +109,17 @@ export function Kveld() {
 
 function antallKamper(n: number): string {
     return `${n} ${n === 1 ? 'kamp' : 'kamper'}`;
+}
+
+function undertekst({ kamper, antall, ...kveld }: Kveldsdata, spill: number, nå: number): string {
+    if (!kveld.siste) return 'Ingen kamper den neste uka.';
+    const når = kveldEtikett(kveld.siste);
+    const medSpill = spill ? `, ${tallord(spill)} spill over terskel` : '';
+    if (kamper.length === antall) return `${antallKamper(antall)} ${når}${medSpill}.`;
+    if (kamper.length) return `Prognose for ${kamper.length} av ${antallKamper(antall)} ${når}${medSpill}.`;
+    return erSnart({ kamper, antall, ...kveld }, nå)
+        ? `${antallKamper(antall)} ${når}. Prognosene er ikke klare ennå.`
+        : `Ingen kamper i natt. Neste: ${antallKamper(antall)} ${når}.`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -230,7 +234,10 @@ function Sesongen({
                 })}
             </div>
             <p className={styles.sesongTekst}>
-                Riktige vinnere i år, medregnet overtid.
+                Riktige vinnere i år, medregnet overtid
+                {same.n < treff.coverage.predicted
+                    ? `, i de ${same.n} kampene der Norsk Tipping hadde en favoritt.`
+                    : '.'}
                 {backtest
                     ? ` Backtest på ${nf(backtest.n)} historiske kamper: ${pc(backtest.model_hits / backtest.n)}, mot ${pc(
                           backtest.home_hits / backtest.n,

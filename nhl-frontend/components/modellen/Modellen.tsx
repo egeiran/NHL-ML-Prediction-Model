@@ -102,7 +102,7 @@ function Uenighet({
                 ))}
             </div>
             <p className={`${styles.dempet} ${styles.bred720}`}>
-                Norsk Tipping treffer {same.nt.hits} av {same.n}, modellen {same.model.hits}. I testene våre blir modellen
+                Der Norsk Tipping har en favoritt, treffer de {same.nt.hits} av {same.n} og modellen {same.model.hits}. I testene våre blir modellen
                 bedre når den også ser skudd og målsjanser (xG). Det bruker den ikke ennå.
                 {backtest
                     ? ` I backtesten treffer modellen ${pc(backtest.model_hits / backtest.n)}, mot ${pc(

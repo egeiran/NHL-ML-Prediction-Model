@@ -69,18 +69,41 @@ def test_winner_includes_overtime():
     assert by_id["2"]["source"] == "missing" and not pl.has_prediction(by_id["2"])
 
 
-def test_locks_within_the_horizon_and_never_changes():
+def test_prediction_is_the_last_run_before_start():
     rows = []
     games = schedule(
         raw_game(1, "2026-12-03T01:00:00Z"),
-        raw_game(2, "2026-12-04T09:00:00Z", "UTA", "WPG"),
+        raw_game(2, "2026-12-05T09:00:00Z", "UTA", "WPG"),
     )
     pl.update(rows, games, NOW, predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
-    assert [r["game_id"] for r in rows] == ["1"], "bare kampen innen 24 timer låses"
+    assert [r["game_id"] for r in rows] == ["1"], "bare kampen innen horisonten"
+    assert rows[0]["source"] == "live" and 0.5 < rows[0]["p_ml_home"] < 0.7
+    pl.update(rows, games, NOW + timedelta(hours=3), predict=lambda g: (0.45, 0.2, 0.35), model_meta=META)
+    assert rows[0]["p_home"] == 0.45, "fornyes fram til start"
     locked = dict(rows[0])
-    assert locked["source"] == "live" and 0.5 < locked["p_ml_home"] < 0.7
-    pl.update(rows, games, NOW + timedelta(hours=3), predict=lambda g: (0.1, 0.2, 0.7), model_meta=META)
-    assert rows[0] == locked, "en låst prognose endres aldri"
+    pl.update(rows, games, NOW + timedelta(hours=18), predict=lambda g: (0.1, 0.2, 0.7), model_meta=META)
+    assert rows[0] == locked, "endres aldri etter kampstart"
+
+
+def test_a_failed_refresh_keeps_the_prediction():
+    def down(game):
+        raise RuntimeError("NHL-APIet svarer ikke")
+
+    rows = []
+    games = schedule(raw_game(1, "2026-12-03T01:00:00Z"))
+    pl.update(rows, games, NOW, predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
+    before = dict(rows[0])
+    pl.update(rows, games, NOW + timedelta(hours=3), predict=down, model_meta=META)
+    assert rows[0] == before
+
+
+def test_a_delayed_daily_job_leaves_no_game_out():
+    """30. nov. 21:10 → 2. des. 05:41: kampene 00–03 UTC 2. des. må være med."""
+    rows = []
+    games = schedule(raw_game(1, "2026-12-02T00:00:00Z"), raw_game(2, "2026-12-02T03:00:00Z", "UTA", "WPG"))
+    late = datetime(2026, 11, 30, 21, 10, tzinfo=timezone.utc)
+    pl.update(rows, games, late, predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
+    assert len(rows) == 2
 
 
 def test_game_without_odds_is_predicted_and_odds_fill_in_later():
@@ -112,16 +135,15 @@ def test_ledger_row_wins_and_must_predate_the_game():
     assert rows[0]["source"] == "missing", "en rad skrevet etter kampstart er ikke en prognose"
 
 
-def test_ledger_row_waits_for_the_horizon():
-    """Et skyggespill kan bli et ekte spill neste dag, med nye tall."""
+def test_the_bet_row_replaces_a_live_prediction():
+    """Et nytt eller forfremmet spill skal vise samme tall som prognosen."""
     rows = []
-    games = schedule(raw_game(1, "2026-12-04T09:00:00Z"))
-    early = ledger_entry(start="2026-12-04T10:00:00+01:00", model_home_win=0.40, model_away_win=0.368)
-    pl.update(rows, games, NOW, ledger=[early], model_meta=META)
-    assert rows == []
-    promoted = ledger_entry(start="2026-12-04T10:00:00+01:00", created="2026-12-03T08:30:00")
-    pl.update(rows, games, NOW + timedelta(days=1, hours=1), ledger=[promoted], model_meta=META)
-    assert rows[0]["p_home"] == 0.48
+    games = schedule(raw_game(1, "2026-12-03T01:00:00Z"))
+    pl.update(rows, games, NOW, predict=lambda g: (0.40, 0.232, 0.368), model_meta=META)
+    assert rows[0]["source"] == "live"
+    pl.update(rows, games, NOW + timedelta(hours=8),
+              ledger=[ledger_entry(created="2026-12-02T15:00:00")], model_meta=META)
+    assert rows[0]["source"] == "bet_log" and rows[0]["p_home"] == 0.48 and pl.has_odds(rows[0])
 
 
 def test_ledger_match_handles_the_norwegian_date():
@@ -164,12 +186,44 @@ def test_a_failing_game_does_not_stop_the_others():
     assert counts["failed"] == 1 and [r["game_id"] for r in rows] == ["2"]
 
 
-def test_moved_game_keeps_its_prediction():
+def test_postponed_game_is_not_tonight():
     rows = []
     pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW,
               predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
-    pl.update(rows, schedule(raw_game(1, "2026-12-05T01:00:00Z"), day="2026-12-04"), NOW, model_meta=META)
-    assert rows[0]["date"] == "2026-12-04" and rows[0]["source"] == "live"
+    later = NOW + timedelta(hours=8)
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z", schedule_state="PPD")), later, model_meta=META)
+    assert rows[0]["status"] == "postponed"
+    played = {"season": "2026-27", "date": "2027-01-30", "status": "final"}
+    first, _ = pl.schedule_window([*rows, played], NOW + timedelta(days=60))
+    assert first.isoformat() == "2027-01-21", "holder ikke vinduet åpent"
+    # Ny dato, samme id.
+    pl.update(rows, schedule(raw_game(1, "2027-01-15T01:00:00Z"), day="2027-01-14"),
+              NOW + timedelta(days=40), model_meta=META)
+    assert rows[0]["status"] == "scheduled" and rows[0]["date"] == "2027-01-14"
+    pl.update(rows, schedule(raw_game(1, "2027-01-15T01:00:00Z"), day="2027-01-14"),
+              NOW + timedelta(days=43, hours=12), predict=lambda g: (0.3, 0.2, 0.5), model_meta=META)
+    assert rows[0]["p_home"] == 0.3, "prognosen fornyes før den nye datoen"
+
+
+def test_game_taken_off_the_schedule():
+    rows = []
+    others = [raw_game(2, "2026-12-03T01:00:00Z", "UTA", "WPG")]
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z"), *others), NOW,
+              predict=lambda g: (0.5, 0.2, 0.3), model_meta=META)
+    pl.update(rows, schedule(*others), NOW + timedelta(hours=3), model_meta=META)
+    assert {r["game_id"]: r["status"] for r in rows} == {"1": "postponed", "2": "scheduled"}
+    # Et tomt svar fra NHL sier ingenting.
+    rows[0]["status"] = "scheduled"
+    pl.update(rows, [], NOW + timedelta(hours=3), model_meta=META)
+    assert rows[0]["status"] == "scheduled"
+
+
+def test_equal_odds_is_no_favourite():
+    row = {"odds_home": 2.4, "odds_draw": 3.9, "odds_away": 2.4}
+    assert pl.market_pick(row) is None and pl.has_odds(row)
+    data = accuracy.build([result(0.6, "home", odds=(2.4, 3.9, 2.4)), result(0.6, "home")])
+    assert data["all"]["model"]["n"] == 2 and data["same"]["n"] == 1
+    assert data["same"]["disagree"]["n"] == 0
 
 
 def test_round_trip(tmp: Path):
@@ -267,7 +321,8 @@ def test_pick_is_never_under_half():
 # --- oddsforsøket --------------------------------------------------------------
 
 def report_game(home="STL", away="PIT", start=None, value=0.25, odds_home=2.6):
-    start = start or (datetime.now(timezone.utc) + timedelta(hours=6))
+    now = datetime.now(timezone.utc)
+    start = start or now + (bt.next_daily_run(now) - now) / 2
     return {
         "event_id": f"{home}-{away}-{start:%Y-%m-%d}", "date": f"{start:%Y-%m-%d}",
         "start_time": start.isoformat(), "home_abbr": home, "away_abbr": away,
@@ -309,7 +364,7 @@ def test_retry_never_touches_locked_rows():
 
 def test_retry_takes_new_games_once_and_only_soon():
     history, shadow = [], []
-    far = datetime.now(timezone.utc) + timedelta(hours=40)
+    far = bt.next_daily_run(datetime.now(timezone.utc)) + timedelta(hours=1)
     report = [report_game(), report_game("UTA", "WPG", start=far)]
     assert record(report, history, shadow, retry=True) == (1, 0)
     assert [b["home_abbr"] for b in history] == ["STL"]
@@ -329,7 +384,7 @@ def test_retry_asks_only_when_a_priced_game_is_missing():
     assert len(ask([nt_game()])) == 1
     assert ask([]) == []
     assert ask([nt_game(odds=(None, None, None))]) == []
-    assert ask([nt_game(hours=30)]) == [] and ask([nt_game(hours=-1)]) == []
+    assert ask([nt_game(hours=25)]) == [] and ask([nt_game(hours=-1)]) == []
     assert ask([nt_game()], ok=False) == [], "kamper vi ikke spiller, skal ikke gi omkjøring"
     start = NOW + timedelta(hours=6)
     logged = {"event_id": f"STL-PIT-{start:%Y-%m-%d}", "home_abbr": "STL", "away_abbr": "PIT",
@@ -337,14 +392,37 @@ def test_retry_asks_only_when_a_priced_game_is_missing():
     assert ask([nt_game()], [logged]) == []
 
 
+def test_retry_stops_at_the_next_daily_run():
+    late = datetime(2026, 12, 3, 1, 40, tzinfo=timezone.utc)
+    tonight, tomorrow = (datetime(2026, 12, 3, h, 0, tzinfo=timezone.utc) for h in (3, 23))
+    assert bt.next_daily_run(late).isoformat() == "2026-12-03T08:00:00+00:00"
+    assert bt.next_daily_run(NOW).isoformat() == "2026-12-03T08:00:00+00:00"
+    assert bt.within_retry_window(tonight, late)
+    assert not bt.within_retry_window(tomorrow, late), "morgendagens kamper venter på kveldens resultater"
+
+
+def run_row(created, event="workflow_dispatch", status="completed", name="Daily Bet Update"):
+    return {"workflowName": name, "status": status, "event": event, "createdAt": created}
+
+
 def test_retry_is_capped_per_day():
+    night = datetime(2026, 12, 3, 1, 40, tzinfo=timezone.utc)
     runs = [
-        {"job": "daily", "run_at": "2026-12-02T08:00:00Z"},
-        {"job": "closing", "run_at": "2026-12-02T16:40:00Z"},
-        {"job": "daily", "run_at": "2026-12-01T08:00:00Z"},
+        run_row("2026-12-02T08:20:00Z", event="schedule"),
+        run_row("2026-12-02T16:45:00Z"),
+        run_row("2026-12-01T20:00:00Z"),
+        run_row("2026-12-02T16:40:00Z", event="schedule", name="Closing Odds", status="in_progress"),
+        run_row("2026-12-02T17:00:00Z", name="Tests", status="queued"),
     ]
-    assert odds_retry.daily_runs_today(runs, NOW) == 1
-    assert odds_retry.MAX_DAILY_RUNS == 3
+    assert odds_retry.blocked_by(runs, night) is None
+    assert odds_retry.blocked_by(runs + [run_row("2026-12-02T22:45:00Z")], night), "taket gjelder over midnatt"
+
+
+def test_retry_never_pushes_out_a_waiting_run():
+    for name in ("Daily Bet Update", "Closing Odds"):
+        for status in ("queued", "pending", "waiting"):
+            runs = [run_row("2026-12-02T16:39:00Z", event="schedule", status=status, name=name)]
+            assert odds_retry.blocked_by(runs, NOW)
 
 
 def main() -> int:

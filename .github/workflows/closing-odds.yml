@@ -86,14 +86,17 @@ jobs:
       # Morgenkjøringen går av og til før NT har odds, eller uteblir. Har NT odds
       # nå på en kamp som mangler i bet-loggene, startes den daglige jobben på
       # nytt. Den venter i bet-ledger-køen til denne er ferdig. Køen holder bare
-      # én ventende kjøring; blir omkjøringen fortrengt, spør neste
-      # closing-kjøring på nytt.
+      # én ventende kjøring: står det noe der, startes ingenting, så en forsinket
+      # daglig kjøring ikke fortrenges. Blir omkjøringen selv fortrengt, spør
+      # neste closing-kjøring på nytt.
       - name: Check for games priced after the daily run
         id: retry
         if: github.ref == 'refs/heads/main'
         working-directory: NHL
         continue-on-error: true
-        run: python odds_retry.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run list --limit 40 --json workflowName,status,event,createdAt | python odds_retry.py
 
       - name: Start daily job again
         if: steps.retry.outputs.retry == 'true'

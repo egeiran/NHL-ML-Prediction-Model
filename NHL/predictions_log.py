@@ -11,14 +11,17 @@ minutter. Loggen her har alle NHL-kamper, og vinneren inkludert overtid. Den er
 grunnlaget for treffsikkerheten på forsiden og i Resultater.
 
 Regler:
-  - En prognose låses når kampen starter innen 24 timer, og endres aldri.
-    Ligger kampen i en bet-logg, brukes sannsynlighetene derfra, så en kamp har
+  - Prognosen er den fra siste kjøring før kampstart. Fram til da regnes den på
+    nytt hver kjøring, fra to døgn før, så en forsinket daglig jobb ikke gir
+    kamper uten prognose. Etter kampstart endres den aldri.
+  - Ligger kampen i en bet-logg, brukes sannsynlighetene derfra, så en kamp har
     ett sett tall.
   - Kamper uten låst prognose etterfylles ikke. De føres med source "missing",
     slik at dekningen («433 av 444 kamper») kan vises.
   - Oddsen kan fylles inn fram til kampstart når den manglet. Prognosen røres
     ikke.
   - Modellens lag er det med over 50 % sjanse for å vinne inkludert overtid.
+    Norsk Tippings lag er det med lavest odds. Er oddsen lik, har de ikke noe lag.
 
 Programmet og resultatene kommer fra NHLs kampprogram og kobles på kamp-id.
 Endrer aldri bet_history.csv eller bet_shadow.csv.
@@ -40,7 +43,7 @@ BASE_DIR = Path(__file__).resolve().parent
 LOG_PATH = BASE_DIR / "data" / "predictions.csv"
 MODEL_PATH = BASE_DIR / "models" / "nhl_model.pkl"
 
-LOCK_HORIZON_HOURS = 24.0
+LOCK_HORIZON_HOURS = 48.0
 REGULAR_SEASON = 2
 # Dager programmet hentes fram i tid, så forsiden kan si når neste kamper er.
 SCHEDULE_DAYS_AHEAD = 7
@@ -132,11 +135,18 @@ def pick(row: Row) -> Optional[str]:
     return "home" if p >= 0.5 else "away"
 
 
+def has_odds(row: Row) -> bool:
+    return odds_complete(row.get("odds_home"), row.get("odds_draw"), row.get("odds_away"))
+
+
 def market_pick(row: Row) -> Optional[str]:
-    """Norsk Tippings favoritt: laget med lavest odds i 60-minuttersmarkedet."""
-    if not odds_complete(row.get("odds_home"), row.get("odds_draw"), row.get("odds_away")):
+    """
+    Norsk Tippings favoritt: laget med lavest odds i 60-minuttersmarkedet. `None`
+    uten odds, og når oddsen er lik – da har de ikke valgt noe lag.
+    """
+    if not has_odds(row) or row["odds_home"] == row["odds_away"]:
         return None
-    return "home" if row["odds_home"] <= row["odds_away"] else "away"
+    return "home" if row["odds_home"] < row["odds_away"] else "away"
 
 
 # --- kampprogram --------------------------------------------------------------
@@ -212,21 +222,27 @@ def settle(rows: Iterable[Row], schedule: Sequence[Row]) -> int:
     """
     Fører resultatet. NHL teller straffevinneren som ett mål, så vinneren
     inkludert overtid er laget med flest mål – samme regel som strategy_ml.
+
+    En kamp som er utsatt, eller som ikke lenger står i programmet på dagen sin,
+    blir «postponed» til den dukker opp igjen med ny dato og samme id.
     """
     by_id = {g["game_id"]: g for g in schedule}
+    days = [g["date"] for g in schedule]
     settled = 0
     for row in rows:
-        game = by_id.get(row["game_id"])
-        if row["status"] == "final" or not game:
+        if row["status"] == "final":
             continue
+        game = by_id.get(row["game_id"])
+        if game is None:
+            if days and min(days) <= row["date"] <= max(days):
+                row["status"] = "postponed"
+            continue
+        row["date"], row["start_time"] = game["date"], game["start_time"]
         if not game["final"]:
-            # Flyttet kamp: ny dato, samme id. Prognosen står.
-            row["date"], row["start_time"] = game["date"], game["start_time"]
+            row["status"] = "postponed" if game["cancelled"] else "scheduled"
             continue
         row.update({
             "status": "final",
-            "date": game["date"],
-            "start_time": game["start_time"],
             "home_goals": game["home_goals"],
             "away_goals": game["away_goals"],
             "decided_in": game["decided_in"],
@@ -286,7 +302,7 @@ def _ledger_probs(entry: Row):
 
 def lock_from_ledger(row: Row, entry: Optional[Row], model_meta: Optional[Dict[str, Any]]) -> bool:
     """
-    Låser prognosen fra en bet-rad. Raden må være skrevet før kampstart –
+    Henter prognosen fra en bet-rad. Raden må være skrevet før kampstart –
     ellers er den ikke en prognose.
     """
     probs = _ledger_probs(entry) if entry else None
@@ -317,8 +333,12 @@ def update(
     horizon_hours: float = LOCK_HORIZON_HOURS,
 ) -> Dict[str, int]:
     """
-    Én kjøring: avregn, lås nye prognoser, og før opp ferdige kamper uten
-    prognose. `predict` gir (hjemme, OT/SO, borte) for en kamp, eller None.
+    Én kjøring: før prognosene for kamper som starter innen horisonten, før opp
+    ferdige kamper uten prognose, og avregn. `predict` gir (hjemme, OT/SO, borte)
+    for en kamp, eller None.
+
+    En kamp som er i gang, og har en prognose, røres ikke. `locked` teller
+    kampene som fikk prognosen sin ført eller fornyet.
     """
     counts = {"settled": 0, "locked": 0, "missing": 0, "failed": 0}
     by_id = {r["game_id"]: r for r in rows}
@@ -327,18 +347,19 @@ def update(
 
     for game in schedule:
         row = by_id.get(game["game_id"])
-        if row is not None and (has_prediction(row) or row["source"] == "missing"):
-            continue
         start = _parse(game["start_time"])
         if start is None or game["cancelled"]:
             continue
-        if not game["final"] and start > limit:
-            # Bet-loggene går tre dager fram, men et spill kan bli byttet ut fram
-            # til siste kjøring før kampen. Låses først da, så loggene er enige.
+        upcoming = not game["final"] and start > now
+        if row is not None and not upcoming and (has_prediction(row) or row["source"] == "missing"):
+            continue
+        if upcoming and start > limit:
             continue
         candidate = row or _new_row(game)
+        # Starttiden kan være flyttet siden raden ble skrevet.
+        candidate["date"], candidate["start_time"] = game["date"], game["start_time"]
         locked = lock_from_ledger(candidate, _ledger_match(index, game), model_meta)
-        if not locked and predict is not None and not game["final"] and now < start <= limit:
+        if not locked and predict is not None and upcoming:
             try:
                 probs = predict(game)
             except Exception as exc:
@@ -351,10 +372,10 @@ def update(
                 locked = True
         if locked:
             counts["locked"] += 1
-            if start > now and back_to_back is not None:
+            if upcoming and back_to_back is not None:
                 try:
                     flags = back_to_back(game)
-                except Exception:  # vises bare som tekst, skal ikke velte låsingen
+                except Exception:  # vises bare som tekst, skal ikke velte prognosen
                     flags = None
                 if flags:
                     candidate["home_b2b"], candidate["away_b2b"] = flags
@@ -380,7 +401,7 @@ def fill_odds(rows: Iterable[Row], games: Iterable[Row], now: datetime) -> int:
     filled = 0
     for row in rows:
         start = _parse(row["start_time"])
-        if row["status"] == "final" or not has_prediction(row) or market_pick(row):
+        if row["status"] != "scheduled" or not has_prediction(row) or has_odds(row):
             continue
         if start is None or start <= now:
             continue
@@ -397,7 +418,7 @@ def fill_odds(rows: Iterable[Row], games: Iterable[Row], now: datetime) -> int:
 
 def schedule_window(rows: Sequence[Row], now: datetime) -> tuple:
     """
-    Fra eldste uavgjorte kamp (eller siste kjente dag) til en uke fram. Er
+    Fra eldste åpne kamp (eller siste kjente dag) til en uke fram. Er
     loggen tom, starter vi ved sesongstart: grunnserien begynner aldri før
     15. september.
     """
@@ -406,7 +427,7 @@ def schedule_window(rows: Sequence[Row], now: datetime) -> tuple:
     current = [r for r in rows if r["season"] == season_of(today.isoformat())]
     if not current:
         return season_start, today + timedelta(days=SCHEDULE_DAYS_AHEAD)
-    open_days = [_day(r["date"]) for r in current if r["status"] != "final"]
+    open_days = [_day(r["date"]) for r in current if r["status"] == "scheduled"]
     last_day = max(_day(r["date"]) for r in current)
     first = min([d for d in open_days if d] + [last_day]) - timedelta(days=1)
     return max(season_start, min(first, today - timedelta(days=LOOKBACK_DAYS))), \
@@ -481,7 +502,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     filled = fill_odds(rows, _nt_games(), now)
     save(rows)
     print(
-        f"Prognoseloggen: {counts['locked']} låst, {counts['settled']} avregnet, "
+        f"Prognoseloggen: {counts['locked']} prognoser ført, {counts['settled']} avregnet, "
         f"{counts['missing']} ferdige uten prognose, odds fylt inn på {filled}"
     )
     return 1 if counts["failed"] and not counts["locked"] else 0

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Oppdatert } from './Ferskhet';
 import { GITHUB, SIDER } from './nav';
 import styles from './Skall.module.css';
 
@@ -38,7 +39,10 @@ export function Footer() {
                 </nav>
             </div>
             <div className={`kant ${styles.kilder}`}>
-                <span>Data fra NHL. Odds fra Norsk Tipping.</span>
+                <span>
+                    Data fra NHL. Odds fra Norsk Tipping.
+                    <Oppdatert />
+                </span>
                 {forside ? (
                     <span>
                         Prikkemaske etter{' '}

@@ -43,6 +43,49 @@ export function kveldens(kommende: readonly Prognose[], nå: number): Prognose[]
         .sort((a, b) => a.start_time.localeCompare(b.start_time) || a.game_id.localeCompare(b.game_id));
 }
 
+export interface Kveld {
+    /** Kampene med prognose. */
+    kamper: Prognose[];
+    /** Antall kamper i programmet den kvelden, også de uten prognose. */
+    antall: number;
+    /** Starten på kveldens første og siste kamp. `null` når ingen er kjent. */
+    første: string | null;
+    siste: string | null;
+}
+
+/**
+ * Den neste kvelden med kamper. Programmet bestemmer hvilken kveld det er, så
+ * en kveld uten ferdige prognoser ikke blir borte.
+ */
+export function nesteKveld(
+    kommende: readonly Prognose[],
+    program: readonly KampDag[],
+    nå: number,
+): Kveld {
+    const medPrognose = kveldens(kommende, nå);
+    const dag = program.find((d) => Date.parse(d.last) > nå - KAMPLENGDE);
+    if (!dag || (medPrognose.length && medPrognose[0].date < dag.date)) {
+        return {
+            kamper: medPrognose,
+            antall: medPrognose.length,
+            første: medPrognose[0]?.start_time ?? null,
+            siste: medPrognose[medPrognose.length - 1]?.start_time ?? null,
+        };
+    }
+    const kamper = medPrognose.filter((k) => k.date === dag.date);
+    return { kamper, antall: Math.max(dag.games, kamper.length), første: dag.first, siste: dag.last };
+}
+
+/** Om kvelden er så nær at prognosene burde være klare. */
+export function erSnart(kveld: Kveld, nå: number): boolean {
+    return kveld.første !== null && Date.parse(kveld.første) - nå < 24 * TIME;
+}
+
+/** Den daglige kjøringen kan bli over et døgn forsinket. Etter 36 timer sier sida fra. */
+export function erForeldet(generert: string, nå: number): boolean {
+    return nå - Date.parse(generert) > 36 * TIME;
+}
+
 /** Kampen modellen er sikrest på. Ved likhet vinner den som starter først. */
 export function sikreste(kamper: readonly Prognose[]): Prognose | null {
     let beste: Prognose | null = null;
@@ -52,24 +95,22 @@ export function sikreste(kamper: readonly Prognose[]): Prognose | null {
     return beste;
 }
 
-/** Den neste dagen det spilles kamper. */
-export function nesteDag(dager: readonly KampDag[], nå: number): KampDag | null {
-    return dager.find((d) => Date.parse(d.last) > nå) ?? null;
-}
-
 /** Kampene fra siste dag med resultater. */
 export function sisteKveld(rader: readonly Prognose[]): Prognose[] {
     const dag = rader.reduce((m, r) => (r.date > m ? r.date : m), '');
     return rader.filter((r) => r.date === dag);
 }
 
-/** Kampene der modellen og Norsk Tipping kan sammenlignes. */
-export function medOdds(rader: readonly Prognose[]): Prognose[] {
+/**
+ * Kampene der modellen og Norsk Tipping kan sammenlignes: de der Norsk Tipping
+ * har en favoritt. Uten odds, eller med lik odds på lagene, har de ikke det.
+ */
+export function sammenlignbare(rader: readonly Prognose[]): Prognose[] {
     return rader.filter((r) => r.nt_pick !== null);
 }
 
 export function uenige(rader: readonly Prognose[]): Prognose[] {
-    return medOdds(rader).filter((r) => r.pick !== r.nt_pick);
+    return sammenlignbare(rader).filter((r) => r.pick !== r.nt_pick);
 }
 
 export type Filter = 'alle' | 'traff' | 'bom' | 'uenig';

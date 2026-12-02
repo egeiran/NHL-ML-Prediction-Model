@@ -8,13 +8,13 @@ import { Prikk } from '@/components/ui/Prikk';
 import { Tilstand } from '@/components/ui/Tilstand';
 import { Valgrad } from '@/components/ui/Valgrad';
 import { dagMåned, klokke, kveldEtikett } from '@/lib/format';
-import { favoritt, kampeneTil, kveldens, traff } from '@/lib/prognoser';
+import { favoritt, kampeneTil, lagPåSide, nesteKveld, traff } from '@/lib/prognoser';
 import { LAG, lagNavn } from '@/lib/teams';
 import { useData } from '@/lib/use-data';
-import type { EloData, Prognose } from '@/types';
+import type { EloData, Prognose, Side } from '@/types';
 import styles from './Kamp.module.css';
 
-/** Kampanalysen for én av kveldens kamper: `/kamp?id=2026020446`. */
+/** Kampanalysen: `/kamp?id=2026020446`. Uten id vises kveldens første kamp. */
 export function Kamp() {
     const router = useRouter();
     const søk = useSearchParams();
@@ -33,34 +33,59 @@ export function Kamp() {
 
     if (!data || gammel) return <Tilstand feil={feil} provIgjen={provIgjen} />;
 
-    const kamper = kveldens(data.upcoming, nå);
-    const kamp = kamper.find((k) => k.game_id === søk.get('id')) ?? kamper[0];
+    const { kamper } = nesteKveld(data.upcoming, data.next_days, nå);
+    const id = søk.get('id');
+    const kamp = id ? [...data.upcoming, ...data.rows].find((k) => k.game_id === id) : kamper[0];
     if (!kamp) {
         return (
             <Hero
-                tittel="Ingen kamper i kveld."
+                tittel={id ? 'Fant ikke kampen.' : 'Ingen prognoser akkurat nå.'}
                 tekst={<Link href="/modellen#elo">Sett to lag mot hverandre</Link>}
             />
         );
     }
+    const iKveld = kamper.some((k) => k.game_id === kamp.game_id);
     return (
         <>
             <div className={`kant ${styles.faner}`}>
-                <Valgrad
-                    etikett="Kveldens kamper"
-                    aktiv={kamp.game_id}
-                    velg={(id) => router.replace(`/kamp?id=${id}`, { scroll: false })}
-                    valg={kamper.map((k) => ({ verdi: k.game_id, navn: `${k.home}–${k.away}` }))}
-                />
+                {iKveld ? (
+                    <Valgrad
+                        etikett="Kveldens kamper"
+                        aktiv={kamp.game_id}
+                        velg={(valgt) => router.replace(`/kamp?id=${valgt}`, { scroll: false })}
+                        valg={kamper.map((k) => ({ verdi: k.game_id, navn: `${k.home}–${k.away}` }))}
+                    />
+                ) : (
+                    <Link href="/">Kveldens kamper</Link>
+                )}
                 <Link href={`/modellen?hjemme=${kamp.home}&borte=${kamp.away}#elo`}>
                     Sett to andre lag mot hverandre
                 </Link>
             </div>
-            <Svar kamp={kamp} />
+            {kamp.winner ? <Fasit kamp={kamp} vinner={kamp.winner} /> : <Svar kamp={kamp} />}
             <Etter60 kamp={kamp} />
-            {elo.data ? <Styrke kamp={kamp} elo={elo.data} /> : null}
+            {/* Ratingen er dagens, så den vises ikke på en ferdig kamp. */}
+            {elo.data && !kamp.final ? <Styrke kamp={kamp} elo={elo.data} /> : null}
             <Lagtreff kamp={kamp} rader={data.rows} />
         </>
+    );
+}
+
+/** En ferdig kamp. Lenken skal vise samme kamp dagen etter. */
+function Fasit({ kamp, vinner }: { kamp: Prognose; vinner: Side }) {
+    const f = favoritt(kamp);
+    const [vant, tapte] =
+        vinner === 'home' ? [kamp.home_goals, kamp.away_goals] : [kamp.away_goals, kamp.home_goals];
+    const ekstra =
+        kamp.decided_in === 'OT' ? ' på overtid' : kamp.decided_in === 'SO' ? ' på straffer' : '';
+    return (
+        <Hero
+            tittel={`${lagNavn(lagPåSide(kamp, vinner))} vant ${vant}–${tapte}.`}
+            stort={`${f.lag} ${f.prosent} %`}
+            tekst={`${lagNavn(kamp.home)} hjemme mot ${lagNavn(kamp.away)}, ${kveldEtikett(kamp.start_time)}${
+                ekstra ? `, avgjort${ekstra}` : ''
+            }. Modellen ga ${lagNavn(f.lag)} ${f.prosent} %, og ${traff(kamp) ? 'traff' : 'bommet'}.`}
+        />
     );
 }
 

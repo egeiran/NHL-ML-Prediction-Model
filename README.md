@@ -384,17 +384,21 @@ Prediction Model/
    `close_odds_home/draw/away`. Workflowen `closing-odds.yml` kjører fire ganger
    i løpet av kvelden. Closing line value (oddsen vi fikk / sluttoddsen − 1) viser
    mye raskere enn ROI om modellen finner priser markedet senere retter seg etter,
-   og står i `portfolio.json` og README-en når det finnes data.
+   og vises i statuslinja øverst når det finnes data.
     Den samme workflowen fyller inn odds i prognoseloggen, og starter den daglige
     jobben på nytt (`odds_retry.py`, høyst to ganger per dag) når Norsk Tipping har
     lagt ut odds på en kamp som mangler i begge bet-loggene. En omkjøring tar bare
-    kampene som mangler; låste rader røres ikke. `bet-ledger`-køen holder én ventende
-    kjøring, så en omkjøring kan bli fortrengt. Da spør neste closing-kjøring igjen.
-10. **Prognoselogg.** `predictions_log.py` låser én prognose per grunnseriekamp når den
-    starter innen 24 timer, også uten odds, og fører vinneren inkludert overtid i
-    `data/predictions.csv`. Kampene kobles på NHLs kamp-id. Ligger kampen i en
-    bet-logg, brukes sannsynlighetene derfra. Kamper uten låst prognose etterfylles
-    ikke, men telles med i dekningen.
+    kampene som mangler og starter før neste daglige kjøring; låste rader røres ikke,
+    og skyggestrategien på vinner inkl. OT kjøres ikke. `bet-ledger`-køen holder én
+    ventende kjøring, så ingenting startes når noe alt står der. Blir omkjøringen selv
+    fortrengt, spør neste closing-kjøring igjen.
+10. **Prognoselogg.** `predictions_log.py` fører én prognose per grunnseriekamp, også
+    uten odds, og vinneren inkludert overtid i `data/predictions.csv`. Prognosen er den
+    fra siste kjøring før kampstart: den regnes fra to døgn før og endres aldri etter
+    start. Kampene kobles på NHLs kamp-id. Ligger kampen i en bet-logg, brukes
+    sannsynlighetene derfra. Kamper uten prognose etterfylles ikke, men telles med i
+    dekningen. Norsk Tippings lag er det med lavest odds; ved lik odds har de ikke
+    noe lag, og kampen er ikke med i sammenligningen.
 11. **Tilpasninger**: juster stake/value/odds i `bet_tracker.update_daily_bets` eller i body til `/portfolio/update`:
     ```json
     { "days_ahead": 1, "stake_per_bet": 100, "min_value": 0.15, "max_odds": 4.0 }

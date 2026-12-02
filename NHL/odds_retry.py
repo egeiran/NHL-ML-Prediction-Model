@@ -6,10 +6,16 @@ Norsk Tipping legger av og til ut oddsen etter morgenkjøringen, og da kommer
 kampene ikke med i noen bet-logg (1. og 2. desember 2026). closing-odds.yml
 kjører dette skriptet og starter «Daily Bet Update» med retry=true når
 
-  - NT nå har komplette odds på en kamp som starter innen 24 timer, og
+  - NT nå har komplette odds på en kamp som starter før neste daglige kjøring, og
   - kampen mangler i begge bet-loggene, og
   - kampen kan spilles (grunnserie, nok kamper spilt), og
-  - den daglige jobben har gått færre enn MAX_DAILY_RUNS ganger i dag (UTC).
+  - ingen annen kjøring står i kø: GitHub holder bare én ventende kjøring per
+    gruppe, så en omkjøring ville fortrengt den, og
+  - jobben er startet på nytt færre enn MAX_RETRIES ganger siden forrige faste
+    kjøretid.
+
+Kjøringene leses fra stdin, slik `gh run list --json workflowName,status,event,
+createdAt` skriver dem. Er de ikke lesbare, startes ingenting.
 
 En omkjøring tar bare kamper som mangler i begge loggene, se
 bet_tracker.RETRY_RUN. Kamper som er låst, røres ikke.
@@ -18,25 +24,40 @@ Skriver `retry=true|false` til GITHUB_OUTPUT. Sender ingenting selv.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 import bet_tracker as bt
-from utils import odds_log
 from utils.value_utils import odds_complete
 
-# Morgenkjøringen pluss to omkjøringer.
-MAX_DAILY_RUNS = 3
+MAX_RETRIES = 2
+DAILY_WORKFLOW = "Daily Bet Update"
+# Jobbene i bet-ledger-gruppa.
+LEDGER_WORKFLOWS = {DAILY_WORKFLOW, "Closing Odds"}
+WAITING = {"queued", "pending", "waiting", "requested"}
 
 
-def daily_runs_today(runs: Iterable[Dict[str, Any]], now: datetime) -> int:
-    today = now.astimezone(timezone.utc).strftime("%Y-%m-%d")
-    return sum(
-        1 for r in runs
-        if r.get("job") == "daily" and str(r.get("run_at") or "").startswith(today)
-    )
+def blocked_by(runs: Iterable[Dict[str, Any]], now: datetime) -> Optional[str]:
+    """Grunnen til at jobben ikke kan startes på nytt nå, eller None."""
+    since = bt.next_daily_run(now) - timedelta(days=1)
+    retries = 0
+    for run in runs:
+        if run.get("workflowName") not in LEDGER_WORKFLOWS:
+            continue
+        if run.get("status") in WAITING:
+            return f"{run['workflowName']} står i kø"
+        created = bt._parse_iso(run.get("createdAt"))
+        if (
+            run["workflowName"] == DAILY_WORKFLOW
+            and run.get("event") == "workflow_dispatch"
+            and created is not None
+            and created >= since
+        ):
+            retries += 1
+    return f"startet på nytt {retries} ganger i dag" if retries >= MAX_RETRIES else None
 
 
 def missing_games(
@@ -45,7 +66,7 @@ def missing_games(
     now: datetime,
     playable: Callable[[Dict[str, Any]], bool],
 ) -> List[Dict[str, Any]]:
-    """Kampene NT priser nå, som starter innen fristen og mangler i bet-loggene."""
+    """Kampene NT priser nå, som starter før neste kjøring og mangler i bet-loggene."""
     known = bt._existing_events(ledger)
     out = []
     for game in nt_games:
@@ -76,10 +97,13 @@ def playable(entry: Dict[str, Any]) -> bool:
 
 def main() -> int:
     now = datetime.now(timezone.utc)
-    runs = daily_runs_today(odds_log.read_runs(), now)
+    try:
+        reason = blocked_by(json.load(sys.stdin), now)
+    except (ValueError, TypeError, AttributeError) as exc:
+        reason = f"kjørelista er ikke lesbar ({exc})"
     retry = False
-    if runs >= MAX_DAILY_RUNS:
-        print(f"Daglig jobb har gått {runs} ganger i dag – ingen omkjøring")
+    if reason:
+        print(f"Ingen omkjøring: {reason}")
     else:
         from live.nt_odds import get_nhl_matches_range
 
@@ -89,7 +113,7 @@ def main() -> int:
         for g in games:
             print(f"  mangler: {g['home_abbr']}-{g['away_abbr']} {g['start_time']}")
         retry = bool(games)
-        print(f"Daglig jobb i dag: {runs}. Omkjøring: {'ja' if retry else 'nei'}")
+        print(f"Omkjøring: {'ja' if retry else 'nei'}")
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as f:

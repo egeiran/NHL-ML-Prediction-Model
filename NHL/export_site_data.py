@@ -256,7 +256,7 @@ def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict
         key=lambda r: (r["start_time"], r["game_id"]),
     )
     upcoming = sorted(
-        (r for r in current if r["status"] != "final"),
+        (r for r in current if r["status"] == "scheduled"),
         key=lambda r: (r["start_time"], r["game_id"]),
     )
     next_days: Dict[str, Dict[str, Any]] = {}

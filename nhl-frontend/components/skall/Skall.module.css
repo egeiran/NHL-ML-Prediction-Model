@@ -121,3 +121,19 @@
 .kilder span {
   max-width: 300px;
 }
+
+.kilder a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.foreldet {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  background: var(--is);
+  font-weight: 500;
+}
+
+.oppdatert {
+  display: block;
+}

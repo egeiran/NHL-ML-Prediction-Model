@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Mona_Sans } from 'next/font/google';
+import { Foreldet } from '@/components/skall/Ferskhet';
 import { Footer } from '@/components/skall/Footer';
 import { Header } from '@/components/skall/Header';
 import './globals.css';
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 </a>
                 <div className="side">
                     <Header />
+                    <Foreldet />
                     <main id="innhold">{children}</main>
                     <Footer />
                 </div>

@@ -3,8 +3,9 @@ Treffsikkerhet på vinner, regnet fra prognoseloggen (predictions_log.py).
 
 Et treff er at laget modellen trodde mest på, vant kampen inkludert overtid.
 Modellen, Norsk Tipping og «alltid hjemmelaget» måles alltid på nøyaktig de
-samme kampene (`same`): kampene som har både prognose og odds. Norsk Tippings
-valg er laget med lavest odds i 60-minuttersmarkedet.
+samme kampene (`same`): kampene der modellen har en prognose og Norsk Tipping har
+en favoritt, altså laget med lavest odds i 60-minuttersmarkedet. Kamper uten odds
+eller med lik odds på lagene er ikke med.
 
 Kun stdlib.
 """

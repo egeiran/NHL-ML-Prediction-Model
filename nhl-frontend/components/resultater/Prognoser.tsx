@@ -13,7 +13,7 @@ import {
     forlop,
     lagPåSide,
     linje,
-    medOdds,
+    sammenlignbare,
     sisteKveld,
     skala,
     traff,
@@ -59,7 +59,7 @@ export function Prognoser({ bryter }: { bryter: ReactNode }) {
         <>
             <SisteKveld rader={rows} treff={treff.data} />
             {bryter}
-            <Sesongen rader={medOdds(rows)} />
+            <Sesongen rader={sammenlignbare(rows)} />
             <Liste rader={rows} treff={treff.data} sesong={season} />
         </>
     );
@@ -185,7 +185,7 @@ function Sesongen({ rader }: { rader: readonly Prognose[] }) {
                 ))}
             </div>
             <p className={`kant ${styles.kurvenote}`}>
-                Andel riktige vinnere fra kamp {START}. Skalaen går fra {min} til {maks} %.
+                Andel riktige vinnere fra kamp {START}, i kampene der Norsk Tipping hadde en favoritt. Skalaen går fra {min} til {maks} %.
             </p>
             <label className={`kant ${styles.skyver}`}>
                 Etter kamp
@@ -202,13 +202,13 @@ function Liste({ rader, treff, sesong }: { rader: readonly Prognose[]; treff: Tr
     const [vist, setVist] = useState(FØRST_VIST);
     const utvalg = useMemo(() => filtrer(rader, filter).reverse(), [rader, filter]);
     const riktige = rader.filter(traff).length;
-    const uten = rader.length - treff.same.n;
     const { same } = treff;
 
     const forklaring: Record<Filter, string> = {
-        alle: `Riktige vinnere: modellen ${same.model.hits}, Norsk Tipping ${same.nt.hits}${
-            uten ? ` av ${same.n} kamper med odds` : ''
-        }.`,
+        alle:
+            same.n < rader.length
+                ? `Modellen traff ${riktige} av ${rader.length}. I de ${same.n} kampene der Norsk Tipping hadde en favoritt, traff modellen ${same.model.hits} og Norsk Tipping ${same.nt.hits}.`
+                : `Riktige vinnere: modellen ${same.model.hits}, Norsk Tipping ${same.nt.hits}.`,
         traff: 'Laget modellen pekte på, vant.',
         bom: 'Det andre laget vant.',
         uenig: `De pekte på hvert sitt lag. Modellen hadde rett i ${same.disagree.model.hits}.`,
@@ -243,7 +243,7 @@ function Liste({ rader, treff, sesong }: { rader: readonly Prognose[]; treff: Tr
                                 Modellen: <strong>{f.lag}</strong>, {f.prosent} %
                             </span>
                             <span className={styles.kol170}>
-                                Norsk Tipping: {r.nt_pick ? lagPåSide(r, r.nt_pick) : 'uten odds'}
+                                Norsk Tipping: {r.nt_pick ? lagPåSide(r, r.nt_pick) : 'ingen'}
                             </span>
                             <span className={styles.kol110}>
                                 Vant: <strong>{r.winner ? lagPåSide(r, r.winner) : ''}</strong>

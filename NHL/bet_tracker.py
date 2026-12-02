@@ -82,12 +82,13 @@ TYPE_NAMES = {1: "preseason", 2: "grunnserie", 3: "sluttspill"}
 # (evaluate_elo.py) slo modellen ikke engang basisratene når et av lagene hadde
 # spilt under fem kamper, mot en klar gevinst senere i sesongen. 0 skrur sperren av.
 MIN_GAMES_PLAYED = int(os.environ.get("NHL_MIN_GAMES_PLAYED", "5"))
-# Omkjøring samme dag (odds_retry.py): bare kamper som starter snart og mangler i
-# begge loggene. Uten sperren kunne en omkjøring flyttet en skyggerad til et ekte
-# spill fordi oddsen krysset terskelen i løpet av dagen, eller låst kamper
-# tidligere enn morgenkjøringen ville gjort.
+# Omkjøring samme dag (odds_retry.py): bare kamper som starter før neste daglige
+# kjøring og mangler i begge loggene. Uten sperren kunne en omkjøring flyttet en
+# skyggerad til et ekte spill fordi oddsen krysset terskelen i løpet av dagen,
+# eller låst morgendagens kamper før kveldens resultater er med i Elo.
 RETRY_RUN = os.environ.get("NHL_RETRY_RUN", "").strip().lower() in {"1", "true", "yes"}
-RETRY_WINDOW_HOURS = 24.0
+# Cron-tiden i daily-bet-update.yml.
+DAILY_RUN_HOUR_UTC = 8
 
 TEAM_ALIAS = {
     # Utah Mammoths -> fortsatt ARI i vår modell for bakoverkomp.
@@ -887,11 +888,18 @@ def closing_line_value(row: Dict[str, Any]) -> Optional[float]:
     return odds / close - 1.0
 
 
+def next_daily_run(now: datetime) -> datetime:
+    """Neste planlagte daglige kjøring, strengt etter `now`."""
+    now = now.astimezone(timezone.utc)
+    run = now.replace(hour=DAILY_RUN_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return run if run > now else run + timedelta(days=1)
+
+
 def within_retry_window(start: datetime, now: datetime) -> bool:
-    """Om kampen starter innen fristen en omkjøring ser på."""
+    """Om kampen starter før neste daglige kjøring kan ta den."""
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
-    return now < start <= now + timedelta(hours=RETRY_WINDOW_HOURS)
+    return now < start < next_daily_run(now)
 
 
 def _event_keys(row: Dict[str, Any]) -> set:
@@ -949,8 +957,8 @@ def record_new_bets(
     Det samme gjelder kamper der et av lagene har spilt færre enn
     MIN_GAMES_PLAYED grunnseriekamper i sesongen.
 
-    Med `retry_run` (omkjøring samme dag) tas bare kamper som starter innen
-    RETRY_WINDOW_HOURS og ikke står i noen av loggene. Låste rader røres ikke.
+    Med `retry_run` (omkjøring samme dag) tas bare kamper som starter før neste
+    daglige kjøring og ikke står i noen av loggene. Låste rader røres ikke.
 
     Returnerer (antall ekte spill, antall skyggespill).
     """

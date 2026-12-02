@@ -11,8 +11,10 @@
 > - **Treff** = laget modellen trodde mest på, vant inkludert overtid. Modellen
 >   vises aldri uten Norsk Tipping på de samme kampene, og backtest merkes som
 >   backtest. Tallene kommer fra `accuracy.json`.
-> - **Prognoser** vises for alle grunnseriekamper, også uten odds. De låses før
->   kampstart i `NHL/data/predictions.csv` og etterfylles ikke.
+> - **Prognoser** vises for alle grunnseriekamper, også uten odds. Prognosen er den
+>   fra siste kjøring før kampstart (`NHL/data/predictions.csv`) og etterfylles ikke.
+> - **Samme kamper** betyr kampene der Norsk Tipping har en favoritt. Lik odds på
+>   lagene er ikke et valg.
 > - **Fjernet:** EV-slideren, innsatssimulatoren, kurvelabben, skygge- og
 >   markedsskjermen. `lib/analysis.ts` og fasittesten står, fordi den daglige
 >   jobben bruker dem.

@@ -133,6 +133,11 @@ input:focus-visible {
     max-width: 520px;
     font-size: 20px;
   }
+
+  .ingress a {
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

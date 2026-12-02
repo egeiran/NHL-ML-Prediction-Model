@@ -50,13 +50,33 @@ test('sikreste kamp og prosenter', () => {
     for (const p of [0.499, 0.4951, 0.5, 0.5004]) assert.ok(P.favoritt(kamp('1', 'd', 's', p)).prosent >= 50);
 });
 
-test('neste dag hopper over dager som er ferdige', () => {
-    const dager = [
+test('kvelden følger programmet, også når prognosene mangler', () => {
+    const program = [
         { date: '2026-12-01', games: 2, first: '2026-12-02T00:00:00Z', last: '2026-12-02T03:00:00Z' },
         { date: '2026-12-02', games: 3, first: '2026-12-03T00:30:00Z', last: '2026-12-03T02:30:00Z' },
+        { date: '2026-12-03', games: 12, first: '2026-12-04T00:00:00Z', last: '2026-12-04T03:00:00Z' },
     ];
-    assert.equal(P.nesteDag(dager, nå).games, 3);
-    assert.equal(P.nesteDag([], nå), null);
+    const tre = ['1', '2', '3'].map((id) => kamp(id, '2026-12-02', '2026-12-03T01:00:00Z', 0.6));
+    const alt = P.nesteKveld(tre, program, nå);
+    assert.deepEqual([alt.kamper.length, alt.antall], [3, 3]);
+    // Bare én av tre har prognose.
+    const en = P.nesteKveld(tre.slice(0, 1), program, nå);
+    assert.deepEqual([en.kamper.length, en.antall], [1, 3]);
+    // Ingen av kveldens kamper har prognose, men morgendagens har: kvelden er fortsatt i kveld.
+    const ingen = P.nesteKveld([kamp('9', '2026-12-03', '2026-12-04T00:00:00Z', 0.6)], program, nå);
+    assert.deepEqual([ingen.kamper.length, ingen.antall, ingen.siste], [0, 3, '2026-12-03T02:30:00Z']);
+    assert.equal(P.erSnart(ingen, nå), true);
+    assert.equal(P.erSnart(P.nesteKveld([], program.slice(2), nå), nå), false);
+    // Programmet svarte ikke.
+    assert.equal(P.nesteKveld(tre, [], nå).antall, 3);
+    const tom = P.nesteKveld([], [], nå);
+    assert.deepEqual([tom.kamper.length, tom.antall, tom.siste], [0, 0, null]);
+    assert.equal(P.erSnart(tom, nå), false);
+});
+
+test('gamle tall oppdages', () => {
+    assert.equal(P.erForeldet('2026-12-02T05:41:42.388845+00:00', nå), false);
+    assert.equal(P.erForeldet('2026-12-01T03:00:00+00:00', nå), true);
 });
 
 test('traff, filter og uenighet', () => {
@@ -71,10 +91,10 @@ test('traff, filter og uenighet', () => {
     assert.equal(id(P.filtrer(rader, 'bom')), '2');
     assert.equal(id(P.filtrer(rader, 'uenig')), '24');
     assert.equal(id(P.filtrer(rader, 'alle')), '1234');
-    assert.equal(id(P.medOdds(rader)), '124');
+    assert.equal(id(P.sammenlignbare(rader)), '124');
     assert.equal(id(P.sisteKveld(rader)), '34');
     assert.equal(P.traff(kamp('9', 'd', 's', 0.6)), false);
-    const f = P.forlop(P.medOdds(rader));
+    const f = P.forlop(P.sammenlignbare(rader));
     assert.deepEqual(f, { model: [1, 1, 2], nt: [1, 2, 2], home: [1, 2, 2] });
     assert.equal(Math.round(P.andel(f.model, 2)), 67);
 });
@@ -141,7 +161,7 @@ test('radene og treffsikkerheten er enige', () => {
     const t = les('accuracy.json');
     assert.equal(t.season, season);
     assert.equal(t.coverage.predicted, rows.length);
-    const same = P.medOdds(rows);
+    const same = P.sammenlignbare(rows);
     const f = P.forlop(same);
     const siste = (a) => a[a.length - 1] ?? 0;
     assert.equal(same.length, t.same.n);
