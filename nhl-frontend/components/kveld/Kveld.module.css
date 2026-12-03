@@ -92,7 +92,8 @@
 }
 
 .linje {
-  --smal: max(0px, (700px - 100%) * 0.3);
+  /* Smalere enn vinduet på mobil, og ikke bredere enn innholdet på brede skjermer. */
+  --smal: max(0px, (700px - 100%) * 0.3, (100% - 1728px) / 2);
   position: absolute;
   pointer-events: none;
   top: 0;
@@ -102,10 +103,6 @@
   fill: none;
   stroke: var(--bla);
   stroke-width: 4;
-}
-
-.linje path {
-  transition: opacity 0.3s;
 }
 
 .sesong {
