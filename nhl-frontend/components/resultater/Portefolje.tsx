@@ -1,12 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Hero } from '@/components/ui/Hero';
 import { Prikk } from '@/components/ui/Prikk';
 import { Tilstand } from '@/components/ui/Tilstand';
 import { ds, krp, nf, odds, tallord } from '@/lib/format';
 import { lagPåSide, linje, motFavoritten, saldo } from '@/lib/prognoser';
 import { useData } from '@/lib/use-data';
+import { klipp, useTegning } from '@/lib/use-tegning';
 import type { Spill } from '@/types';
 import { resultat } from './resultat';
 import styles from './Resultater.module.css';
@@ -97,6 +98,8 @@ function stor(ord: string): string {
 }
 
 function Saldo({ spill }: { spill: readonly Spill[] }) {
+    const kurve = useRef<HTMLDivElement>(null);
+    const { tegnet } = useTegning(kurve);
     const verdier = saldo(spill);
     const spenn = Math.max(...verdier) - Math.min(...verdier) || 1;
     const min = Math.min(...verdier) - spenn * 0.1;
@@ -104,19 +107,23 @@ function Saldo({ spill }: { spill: readonly Spill[] }) {
     const null0 = 100 - ((0 - min) / (maks - min)) * 100;
     return (
         <section aria-label="Saldo" className={styles.saldo}>
-            <div className={styles.kurve}>
-                <svg
-                    viewBox="0 0 1000 400"
-                    preserveAspectRatio="none"
-                    role="img"
-                    aria-label={`Saldo per spill, fra 0 til ${krp(verdier[verdier.length - 1])}`}
-                >
+            <div ref={kurve} className={styles.kurve}>
+                <svg viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
                     <path className={styles.strek} d={`M0 ${null0 * 4}H1000`} />
-                    <path className={styles.modell} d={linje(verdier, 1000, 400, min, maks)} />
                 </svg>
-                <span aria-hidden="true" className={styles.akse} style={{ top: `calc(${null0}% - 26px)` }}>
+                <span aria-hidden="true" className={styles.akse} style={{ top: `${null0}%` }}>
                     0 kr
                 </span>
+                <div className={styles.felt} style={{ clipPath: klipp(tegnet) }}>
+                    <svg
+                        viewBox="0 0 1000 400"
+                        preserveAspectRatio="none"
+                        role="img"
+                        aria-label={`Saldo per spill, fra 0 til ${krp(verdier[verdier.length - 1])}`}
+                    >
+                        <path className={styles.modell} d={linje(verdier, 1000, 400, min, maks)} />
+                    </svg>
+                </div>
             </div>
         </section>
     );
