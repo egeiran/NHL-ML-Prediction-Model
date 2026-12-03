@@ -8,6 +8,8 @@ data/.team_cache/
 !data/bet_history.csv
 # Elo-ratings holdes i git så live-prediksjon alltid har ferske tall.
 !models/elo_ratings.json
+# Når prognoseloggen sist ble ført; dagsjobben committer den.
+!data/predictions_run.json
 
 # Python cache
 __pycache__/
