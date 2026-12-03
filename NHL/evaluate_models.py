@@ -392,11 +392,34 @@ def tune_elo(games: pd.DataFrame) -> Tuple[TuneConfig, List[Tuple[float, TuneCon
     return results[0][1], results
 
 
-def site_backtest(ref: pd.DataFrame, seasons: Sequence[int]) -> Dict[str, object]:
+def site_candidates(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) -> List[Dict[str, object]]:
+    """
+    Hva hver kandidat ga mot dagens modell (M1) på vinner inkl. OT: endring i
+    log loss per kamp med 95 %-intervall, og i hvor mange sesonger den var bedre.
+    """
+    ref = results["M1"].set_index("game_id")
+    out: List[Dict[str, object]] = []
+    for code, frame in results.items():
+        if code in ("M0", "M1"):
+            continue
+        r = frame.set_index("game_id").loc[ref.index]
+        diff = r["ll_ml2"] - ref["ll_ml2"]
+        low, high = paired_ci(diff.to_numpy())
+        out.append({
+            "code": code,
+            "delta": round(float(diff.mean()), 4), "low": round(float(low), 4), "high": round(float(high), 4),
+            "better": int(sum(diff[ref["season"] == s].mean() < 0 for s in seasons)),
+            "seasons": len(seasons),
+        })
+    return out
+
+
+def site_backtest(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) -> Dict[str, object]:
     """
     Treff på vinner inkl. OT og kalibrering for dagens modell (M1), slik sida
     viser dem. `p` er sjansen modellen ga laget den trodde mest på.
     """
+    ref = results["M1"]
     p, home_won = ref["p_ml"].to_numpy(), ref["y_ml"].to_numpy() == 1
     hit = (p >= 0.5) == home_won
     sure = np.maximum(p, 1 - p)
@@ -411,6 +434,7 @@ def site_backtest(ref: pd.DataFrame, seasons: Sequence[int]) -> Dict[str, object
         "first_season": int(min(seasons)), "last_season": int(max(seasons)),
         "n": int(len(ref)), "model_hits": int(hit.sum()), "home_hits": int(home_won.sum()),
         "calibration": points,
+        "candidates": site_candidates(results, seasons),
     }
 
 
@@ -570,7 +594,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.site_json:
         args.site_json.write_text(
-            json.dumps(site_backtest(results["M1"], test_seasons), indent=2) + "\n", encoding="utf-8")
+            json.dumps(site_backtest(results, test_seasons), indent=2) + "\n", encoding="utf-8")
 
     report = "\n".join(lines) + "\n"
     print(report)

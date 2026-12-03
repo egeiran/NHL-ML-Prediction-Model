@@ -9,6 +9,19 @@ export type Side = 'home' | 'away';
 /* predictions.json                                                            */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Regnestykket bak en prosent, sett fra hjemmelaget: sjansen mellom to like lag,
+ * så med Elo, så med hvem som spilte i går.
+ */
+export interface Regnestykke {
+    elo_diff: number;
+    home_b2b: number;
+    away_b2b: number;
+    home: number;
+    elo: number;
+    rest: number;
+}
+
 /** Én kamp i prognoseloggen. */
 export interface Prognose {
     game_id: string;
@@ -35,6 +48,8 @@ export interface Prognose {
     decided_in: 'REG' | 'OT' | 'SO' | null;
     /** Laget som vant, medregnet overtid og straffer. */
     winner: Side | null;
+    /** Bare på kommende kamper. `null` når regnestykket ikke gir prosenten. */
+    steps?: Regnestykke | null;
 }
 
 /** Antall kamper én nordamerikansk dag. */
@@ -53,6 +68,8 @@ export interface PrognoseData {
     /** Ferdige kamper med prognose, eldste først. */
     rows: Prognose[];
     upcoming: Prognose[];
+    /** 100 bedre i Elo hjemme, mot et lag som spilte i går. */
+    example?: Regnestykke | null;
     next_days: KampDag[];
 }
 
@@ -104,6 +121,20 @@ export interface BacktestData {
     model_hits: number;
     home_hits: number;
     calibration: Kalibreringspunkt[];
+    /** Det som er testet mot dagens modell. Mangler i eldre filer. */
+    candidates?: Kandidat[];
+}
+
+/** En modell fra `docs/model_eval.md`, mot dagens på vinner medregnet overtid. */
+export interface Kandidat {
+    code: string;
+    /** Endring i log loss per kamp, med 95 %-intervall. Under null er bedre. */
+    delta: number;
+    low: number;
+    high: number;
+    /** Antall sesonger den var bedre, av `seasons`. */
+    better: number;
+    seasons: number;
 }
 
 /* -------------------------------------------------------------------------- */

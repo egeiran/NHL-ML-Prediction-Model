@@ -146,6 +146,36 @@ test('kveldslinja går gjennom hver kamp', () => {
     assert.ok(P.kveldslinje([40], 190, 110, 84.2).sti.startsWith('M84.2 0 C84.2 '));
 });
 
+test('regnestykket går fra 50 til prosenten på forsiden', () => {
+    const r = { elo_diff: 25.9, home_b2b: 0, away_b2b: 1, home: 0.5388, elo: 0.5862, rest: 0.637 };
+    const navn = { home: 'VGK', away: 'UTA' };
+    assert.deepEqual(P.regnestykke(r, 'home', navn), [
+        { navn: 'To like lag', nivå: 50, endring: 0 },
+        { navn: 'Spiller hjemme', nivå: 54, endring: 4 },
+        { navn: '26 mer i Elo', nivå: 59, endring: 5 },
+        { navn: 'UTA spilte i går', nivå: 64, endring: 5 },
+    ]);
+    const borte = P.regnestykke(
+        { elo_diff: -92.7, home_b2b: 1, away_b2b: 1, home: 0.5388, elo: 0.3694, rest: 0.365 },
+        'away',
+        navn,
+    );
+    assert.deepEqual(borte.map((s) => s.navn), ['To like lag', 'Spiller borte', '93 mer i Elo', 'Begge spilte i går']);
+    // .5 rundes som på forsiden, så de to sidene alltid viser samme tall.
+    assert.equal(borte[3].nivå, P.prosenter({ p_ml_home: 0.365 }).away);
+    assert.equal(P.regnestykke({ ...r, elo_diff: -10.6 }, 'home', navn)[2].navn, '11 mindre i Elo');
+    assert.equal(P.regnestykke({ ...r, elo_diff: 0.2, away_b2b: 0 }, 'away', navn)[2].navn, 'Like i Elo');
+    assert.equal(P.regnestykke({ ...r, away_b2b: 0 }, 'home', navn)[3].navn, 'Ingen spilte i går');
+});
+
+test('en kandidat er bare bedre når hele intervallet er under null', () => {
+    const k = { code: 'M5', delta: -0.0036, low: -0.005, high: -0.0021, better: 11, seasons: 11 };
+    assert.ok(P.sikkertBedre(k));
+    assert.ok(P.sikkertBedre({ ...k, high: 0 }));
+    assert.ok(!P.sikkertBedre({ ...k, high: 0.0002 }));
+    assert.ok(!P.sikkertBedre({ ...k, delta: 0.001, high: 0.002 }));
+});
+
 test('prikkene finner en rute når antallet ikke er likt', () => {
     for (const ruter of [1, 2, 60, 433, 436, 1312]) {
         const treff = Array.from({ length: 433 }, (_, i) => P.ruteFor(i, 433, ruter));

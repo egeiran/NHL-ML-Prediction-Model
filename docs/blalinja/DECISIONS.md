@@ -21,6 +21,11 @@
 > - **Uttrykk:** én bred, lett skrift (Mona Sans), lys flate, ett mørkt felt, blått
 >   bare for modellen. Fylt prikk = traff, tom ring = bom; ingen rødfarge. Alle
 >   farger står i `app/globals.css`. Ingen NHL-logoer.
+> - **Modellen:** toppen er regnestykket bak en av kveldens prognoser (`steps` i
+>   `predictions.json`, bare når det gir prosenten i loggen). Lista under viser hva
+>   som er i bruk og hva som er testet, fra `candidates` i `backtest.json`. Bare
+>   tester som står i `docs/model_eval.md` er med.
+> - **Footeren:** angrepssonen i riktige NHL-mål, teknikken på den andre siden.
 > - **Bevegelse:** rullingen bestemmer når en overgang skjer, men den spilles
 >   ferdig. Ingen mellomtilstand å stoppe i. Prikkene og linja er samme strøm: de
 >   går inn i toppen av linja og ut av enden, og samme vei tilbake. Under 700 px og

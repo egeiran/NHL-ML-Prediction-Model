@@ -240,6 +240,65 @@ def _prediction_row(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+# Eksempelet /modellen viser når ingen kommende kamp har et regnestykke: 100
+# bedre i Elo hjemme, mot et lag som spilte i går.
+EXAMPLE_FEATURES = {"elo_diff": 100.0, "home_b2b": 0, "away_b2b": 1}
+
+# Så mye kan prognosen i loggen avvike fra det modellen sier nå (Elo er avrundet
+# i loggen). Over dette er regnestykket ikke det som ga prosenten.
+STEPS_TOLERANCE = 0.002
+
+
+def prediction_steps(features: Dict[str, float]) -> Dict[str, float]:
+    """
+    Regnestykket bak en prosent, sett fra hjemmelaget: sjansen mellom to like
+    lag (bare hjemmebane), så med Elo, så med back-to-back.
+    """
+    even, elo, rest = (
+        p["prob_ml_home"]
+        for p in predict_rows(pd.DataFrame([
+            {**features, "elo_diff": 0.0, "home_b2b": 0, "away_b2b": 0},
+            {**features, "home_b2b": 0, "away_b2b": 0},
+            features,
+        ]))
+    )
+    return {
+        "elo_diff": round(float(features["elo_diff"]), 1),
+        "home_b2b": int(features["home_b2b"]),
+        "away_b2b": int(features["away_b2b"]),
+        "home": round(even, 4),
+        "elo": round(elo, 4),
+        "rest": round(rest, 4),
+    }
+
+
+def attach_steps(upcoming: List[Dict[str, Any]]) -> None:
+    """
+    Legger `steps` på kommende kamper. `None` når regnestykket ikke gir
+    prosenten i loggen, f.eks. fordi prognosen er fra før en ny Elo.
+    """
+    for row in upcoming:
+        row["steps"] = None
+        try:
+            features = build_live_features(
+                to_canonical(row["away"]), to_canonical(row["home"]), game_date=row["date"]
+            ).iloc[0].to_dict()
+            steps = prediction_steps(features)
+        except Exception as exc:  # pynt på /modellen, skal ikke velte forsiden
+            print(f"  [WARN] regnestykket for {row['home']}-{row['away']}: {type(exc).__name__}: {exc}")
+            continue
+        if abs(steps["rest"] - row["p_ml_home"]) <= STEPS_TOLERANCE:
+            row["steps"] = steps
+
+
+def example_steps() -> Optional[Dict[str, float]]:
+    try:
+        return prediction_steps(dict(EXAMPLE_FEATURES))
+    except Exception as exc:
+        print(f"  [WARN] eksempelet til regnestykket: {type(exc).__name__}: {exc}")
+        return None
+
+
 def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict[str, Any]:
     """
     Sesongens prognoser. Ferdige kamper uten prognose er ikke med i `rows`, men
@@ -277,12 +336,15 @@ def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict
         day["games"] += 1
         day["first"] = min(day["first"], game["start_time"])
         day["last"] = max(day["last"], game["start_time"])
+    coming = [_prediction_row(r) for r in upcoming]
+    attach_steps(coming)
     return {
         "generated_at": generated_at,
         "updated_at": predictions_log.last_run() or generated_at,
         "season": season,
         "rows": [_prediction_row(r) for r in finished],
-        "upcoming": [_prediction_row(r) for r in upcoming],
+        "upcoming": coming,
+        "example": example_steps(),
         "next_days": sorted(next_days.values(), key=lambda d: d["date"]),
     }
 

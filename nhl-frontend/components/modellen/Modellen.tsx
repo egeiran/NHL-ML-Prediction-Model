@@ -1,18 +1,17 @@
 'use client';
 
 import { Suspense } from 'react';
-import { Hero } from '@/components/ui/Hero';
 import { Prikk } from '@/components/ui/Prikk';
 import { Tilstand } from '@/components/ui/Tilstand';
 import { dagMåned, nf, pc } from '@/lib/format';
-import { lagPåSide, sikrestePunkt, traff, uenige } from '@/lib/prognoser';
+import { lagPåSide, traff, uenige } from '@/lib/prognoser';
 import { useData } from '@/lib/use-data';
 import type { BacktestData, PrognoseData, TreffData } from '@/types';
 import { EloLinje } from './EloLinje';
+import { Inndata } from './Inndata';
 import { Kalibrering } from './Kalibrering';
+import { Topp } from './Topp';
 import styles from './Modellen.module.css';
-
-const INNDATA = ['Elo-forskjellen mellom lagene', 'Spilte hjemmelaget i går?', 'Spilte bortelaget i går?'];
 
 export function Modellen() {
     const backtest = useData('backtest');
@@ -21,20 +20,9 @@ export function Modellen() {
 
     return (
         <>
-            {backtest.data ? <Topp backtest={backtest.data} /> : <Tilstand {...backtest} />}
-            <section className={`kant ${styles.inndata}`}>
-                <p className="ingress">
-                    Modellen bruker bare tre ting. Ut kommer sjansen for hvert lag etter 60 minutter og for overtid,
-                    regnet om til hvem som vinner kampen.
-                </p>
-                <ul>
-                    {INNDATA.map((x) => (
-                        <li key={x} className={`bred h3 ${styles.ledd}`}>
-                            {x}
-                        </li>
-                    ))}
-                </ul>
-            </section>
+            {prognoser.data ? <Topp prognoser={prognoser.data} /> : <Tilstand {...prognoser} />}
+            <Inndata backtest={backtest.data} />
+            {backtest.data ? <Treffsikker backtest={backtest.data} /> : null}
             {/* Ankeret står i den statiske siden, så lenker hit virker før tallene er lastet. */}
             <div id="elo">
                 <Suspense>
@@ -48,19 +36,20 @@ export function Modellen() {
     );
 }
 
-function Topp({ backtest }: { backtest: BacktestData }) {
-    const sikrest = sikrestePunkt(backtest.calibration);
+function Treffsikker({ backtest }: { backtest: BacktestData }) {
     const år = (sesong: number, del: 0 | 1) => String(sesong).slice(del * 4, del * 4 + 4);
     return (
-        <Hero
-            tittel={sikrest ? `Sier den ${Math.round(sikrest.p * 100)} %,` : 'Slik treffer den.'}
-            stort={sikrest ? `blir det ${Math.round(sikrest.won * 100)} %` : null}
-            tekst={`Backtest på ${nf(backtest.n)} kamper, ${år(backtest.first_season, 0)}–${år(
-                backtest.last_season,
-                1,
-            )}. Hver prikk er kamper der modellen var omtrent like sikker. På linja vant lagene like ofte som modellen sa.`}
-            høyre={<Kalibrering punkter={backtest.calibration} />}
-        />
+        <section className={`kant ${styles.stemmer}`}>
+            <div className={styles.stemmerTekst}>
+                <h2 className="bred hstor">Stemmer prosenten?</h2>
+                <p className="ingress">
+                    Backtest på {nf(backtest.n)} kamper, {år(backtest.first_season, 0)}–{år(backtest.last_season, 1)}.
+                    Hver prikk er kamper der modellen var omtrent like sikker. På linja vant lagene like ofte som
+                    modellen sa.
+                </p>
+            </div>
+            <Kalibrering punkter={backtest.calibration} />
+        </section>
     );
 }
 
@@ -102,8 +91,7 @@ function Uenighet({
                 ))}
             </div>
             <p className={`${styles.dempet} ${styles.bred720}`}>
-                Der Norsk Tipping har en favoritt, treffer de {same.nt.hits} av {same.n} og modellen {same.model.hits}. I testene våre blir modellen
-                bedre når den også ser skudd og målsjanser (xG). Det bruker den ikke ennå.
+                Der Norsk Tipping har en favoritt, treffer de {same.nt.hits} av {same.n} og modellen {same.model.hits}.
                 {backtest
                     ? ` I backtesten treffer modellen ${pc(backtest.model_hits / backtest.n)}, mot ${pc(
                           backtest.home_hits / backtest.n,

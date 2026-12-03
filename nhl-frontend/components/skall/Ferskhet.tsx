@@ -11,7 +11,7 @@ export function Oppdatert() {
     const { data } = useData('prognoser');
     if (!data) return null;
     return (
-        <span className={styles.oppdatert}>
+        <span>
             Oppdatert {dagMåned(data.updated_at)} kl. {klokke(data.updated_at)}.
         </span>
     );

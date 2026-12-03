@@ -31,5 +31,55 @@
       "won": 0.7482,
       "n": 711
     }
+  ],
+  "candidates": [
+    {
+      "code": "M2",
+      "delta": -0.0001,
+      "low": -0.0003,
+      "high": 0.0001,
+      "better": 7,
+      "seasons": 11
+    },
+    {
+      "code": "M3",
+      "delta": -0.0005,
+      "low": -0.0009,
+      "high": -0.0,
+      "better": 8,
+      "seasons": 11
+    },
+    {
+      "code": "M4",
+      "delta": -0.0004,
+      "low": -0.0009,
+      "high": 0.0002,
+      "better": 9,
+      "seasons": 11
+    },
+    {
+      "code": "M5",
+      "delta": -0.0036,
+      "low": -0.005,
+      "high": -0.0021,
+      "better": 11,
+      "seasons": 11
+    },
+    {
+      "code": "M6",
+      "delta": -0.0002,
+      "low": -0.0018,
+      "high": 0.0013,
+      "better": 6,
+      "seasons": 11
+    },
+    {
+      "code": "M7",
+      "delta": -0.0033,
+      "low": -0.0046,
+      "high": -0.0021,
+      "better": 11,
+      "seasons": 11
+    }
   ]
 }

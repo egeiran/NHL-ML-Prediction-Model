@@ -3,7 +3,7 @@
  * sendes inn. Testes av `lib/prognoser.test.mjs`.
  */
 
-import type { KampDag, Kalibreringspunkt, Prognose, Side, Spill } from '@/types';
+import type { KampDag, Kandidat, Prognose, Regnestykke, Side, Spill } from '@/types';
 
 const TIME = 3_600_000;
 
@@ -284,7 +284,40 @@ export function ruteFor(i: number, antall: number, ruter: number): number {
     return Math.round((i * (ruter - 1)) / (antall - 1));
 }
 
-/** Punktet modellen var sikrest. */
-export function sikrestePunkt(punkter: readonly Kalibreringspunkt[]): Kalibreringspunkt | null {
-    return punkter.reduce<Kalibreringspunkt | null>((m, p) => (!m || p.p > m.p ? p : m), null);
+export interface Steg {
+    navn: string;
+    /** Laget sin sjanse etter steget, i hele prosent. */
+    nivå: number;
+    /** Endringen fra steget før. */
+    endring: number;
+}
+
+/**
+ * Regnestykket sett fra laget på `side`: fra 50 til prosenten på forsiden.
+ * Rundes som `prosenter`, så summen alltid går opp.
+ */
+export function regnestykke(r: Regnestykke, side: Side, navn: { home: string; away: string }): Steg[] {
+    const hjemme = side === 'home';
+    const pst = (p: number) => (hjemme ? Math.round(p * 100) : 100 - Math.round(p * 100));
+    const elo = Math.round(hjemme ? r.elo_diff : -r.elo_diff);
+    const slitne = [r.home_b2b && navn.home, r.away_b2b && navn.away].filter(Boolean);
+    const nivåer: [string, number][] = [
+        ['To like lag', 50],
+        [hjemme ? 'Spiller hjemme' : 'Spiller borte', pst(r.home)],
+        [elo ? `${Math.abs(elo)} ${elo > 0 ? 'mer' : 'mindre'} i Elo` : 'Like i Elo', pst(r.elo)],
+        [
+            slitne.length === 2 ? 'Begge spilte i går' : slitne.length ? `${slitne[0]} spilte i går` : 'Ingen spilte i går',
+            pst(r.rest),
+        ],
+    ];
+    return nivåer.map(([tekst, nivå], i) => ({
+        navn: tekst,
+        nivå,
+        endring: i ? nivå - nivåer[i - 1][1] : 0,
+    }));
+}
+
+/** Om hele intervallet er bedre enn dagens modell. */
+export function sikkertBedre(k: Kandidat): boolean {
+    return k.delta < 0 && k.high <= 0;
 }
