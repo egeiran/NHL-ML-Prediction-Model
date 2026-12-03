@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Hero } from '@/components/ui/Hero';
 import { Prikk } from '@/components/ui/Prikk';
 import { Knapp, Tilstand } from '@/components/ui/Tilstand';
@@ -22,6 +22,7 @@ import {
     type Filter,
 } from '@/lib/prognoser';
 import { useData } from '@/lib/use-data';
+import { klipp, useTegning } from '@/lib/use-tegning';
 import type { Modellbytte, Prognose, TreffData } from '@/types';
 import { resultat } from './resultat';
 import styles from './Resultater.module.css';
@@ -118,12 +119,27 @@ const SERIER = [
 function Sesongen({ rader, bytter }: { rader: readonly Prognose[]; bytter: readonly Modellbytte[] }) {
     const n = rader.length;
     const f = useMemo(() => forlop(rader), [rader]);
+    const { min, maks } = skala(f, START - 1);
+    const stier = useMemo(
+        () =>
+            [...SERIER].reverse().map((s) => ({
+                nøkkel: s.nøkkel,
+                klasse: s.klasse,
+                d: linje(f[s.nøkkel].map((_, k) => andel(f[s.nøkkel], k)).slice(START - 1), 1000, 400, min, maks),
+            })),
+        [f, min, maks],
+    );
     const [kamp, setKamp] = useState(n);
+    const kurve = useRef<HTMLDivElement>(null);
+    const { tegnet, fullfør } = useTegning(kurve);
     if (n <= START) return null;
 
-    const i = Math.min(kamp, n) - 1;
-    const sett = (v: number) => setKamp(Math.max(START, Math.min(n, v)));
-    const { min, maks } = skala(f, START - 1);
+    // Tallene følger spissen mens kurvene tegnes.
+    const i = (tegnet < 1 ? START + Math.round(tegnet * (n - START)) : Math.min(kamp, n)) - 1;
+    const sett = (v: number) => {
+        fullfør();
+        setKamp(Math.max(START, Math.min(n, v)));
+    };
     const y = (v: number) => 100 - ((v - min) / (maks - min)) * 100;
     const streker: number[] = [];
     for (let v = Math.ceil((min + 1) / 10) * 10; v < maks; v += 10) streker.push(v);
@@ -147,48 +163,47 @@ function Sesongen({ rader, bytter }: { rader: readonly Prognose[]; bytter: reado
                     {i + 1 < n ? `Til og med ${dagMåned(rader[i].start_time)}` : 'Hele sesongen så langt'}
                 </span>
             </div>
-            <div
-                className={styles.kurve}
-                onPointerMove={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    sett(START + Math.round(((e.clientX - r.left) / r.width) * (n - START)));
-                }}
-                onPointerLeave={() => sett(n)}
-            >
-                <svg
-                    viewBox="0 0 1000 400"
-                    preserveAspectRatio="none"
-                    role="img"
-                    aria-label={`Andel riktige vinnere gjennom sesongen. ${SERIER.map(
-                        (s) => `${s.navn} står på ${nf(andel(f[s.nøkkel], n - 1), 1)} prosent`,
-                    ).join(', ')}.`}
-                >
+            <div ref={kurve} className={styles.kurve}>
+                <svg viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
                     {streker.map((v) => (
                         <path key={v} className={styles.strek} d={`M0 ${y(v) * 4}H1000`} />
                     ))}
-                    {[...SERIER].reverse().map((s) => (
-                        <path
-                            key={s.nøkkel}
-                            className={s.klasse}
-                            d={linje(
-                                f[s.nøkkel].map((_, k) => andel(f[s.nøkkel], k)).slice(START - 1),
-                                1000,
-                                400,
-                                min,
-                                maks,
-                            )}
-                        />
-                    ))}
-                    {byttet.map((k) => (
-                        <path key={k} className={styles.bytte} d={`M${xFor(k).toFixed(1)} 0V400`} />
-                    ))}
-                    {i + 1 < n ? <path className={styles.markør} d={`M${x.toFixed(1)} 0V400`} /> : null}
                 </svg>
                 {streker.map((v) => (
-                    <span key={v} aria-hidden="true" className={styles.akse} style={{ top: `calc(${y(v)}% - 26px)` }}>
+                    <span key={v} aria-hidden="true" className={styles.akse} style={{ top: `${y(v)}%` }}>
                         {v} %
                     </span>
                 ))}
+                <div
+                    className={styles.felt}
+                    style={{ clipPath: klipp(tegnet) }}
+                    onPointerMove={(e) => {
+                        // Musa kan ligge over kurven mens den tegnes.
+                        if (tegnet < 1) return;
+                        const r = e.currentTarget.getBoundingClientRect();
+                        sett(START + Math.round(((e.clientX - r.left) / r.width) * (n - START)));
+                    }}
+                    onPointerLeave={() => setKamp(n)}
+                >
+                    <svg
+                        viewBox="0 0 1000 400"
+                        preserveAspectRatio="none"
+                        role="img"
+                        aria-label={`Andel riktige vinnere gjennom sesongen. ${SERIER.map(
+                            (s) => `${s.navn} står på ${nf(andel(f[s.nøkkel], n - 1), 1)} prosent`,
+                        ).join(', ')}.`}
+                    >
+                        {byttet.map((k) => (
+                            <path key={k} className={styles.bytte} d={`M${xFor(k).toFixed(1)} 0V400`} />
+                        ))}
+                        {stier.map((s) => (
+                            <path key={s.nøkkel} className={s.klasse} d={s.d} />
+                        ))}
+                        {tegnet === 1 && i + 1 < n ? (
+                            <path className={styles.markør} d={`M${x.toFixed(1)} 0V400`} />
+                        ) : null}
+                    </svg>
+                </div>
             </div>
             <p className={`kant ${styles.kurvenote}`}>
                 Andel riktige vinnere fra kamp {START}, i kampene der Norsk Tipping hadde en favoritt. Skalaen går fra {min} til {maks} %.

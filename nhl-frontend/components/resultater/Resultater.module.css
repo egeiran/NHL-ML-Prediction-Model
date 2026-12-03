@@ -62,6 +62,7 @@
 }
 
 .tallgruppe {
+  min-width: 13em;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -96,17 +97,21 @@
   background: var(--hjemmekurve);
 }
 
+/* Teksten skifter mens kurven tegnes; raden skal ikke brytes på nytt. */
 .tidspunkt {
   margin-left: auto;
+  min-width: 12.5em;
+  text-align: right;
 }
 
+/* På linje med resten av innholdet. */
 .kurve {
   position: relative;
-  width: 100%;
+  margin: 0 var(--kant);
   height: clamp(260px, 32vw, 460px);
 }
 
-.sesong .kurve {
+.sesong .felt {
   cursor: crosshair;
   touch-action: pan-y;
 }
@@ -155,9 +160,16 @@ path.hjemme {
   stroke-dasharray: 4 6;
 }
 
+/* Kurvene starter til høyre for tallene på aksen. */
+.felt {
+  position: absolute;
+  inset: 0 0 0 64px;
+}
+
 .akse {
   position: absolute;
-  left: var(--kant);
+  left: 0;
+  transform: translateY(-50%);
   padding-right: 8px;
   background: var(--bakgrunn);
   font-size: 15px;
@@ -297,6 +309,7 @@ path.hjemme {
 @media (max-width: 700px) {
   .tidspunkt {
     margin-left: 0;
+    text-align: left;
   }
 
   .spillprikker {

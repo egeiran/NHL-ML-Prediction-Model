@@ -180,7 +180,7 @@ export interface Ut {
     tid: number;
 }
 
-const SPREDNING = 420;
+const SPREDNING = 620;
 
 /** Fra enden av linja til rutene. */
 export function ut(ende: Punkt, ruter: readonly Punkt[]): Ut {

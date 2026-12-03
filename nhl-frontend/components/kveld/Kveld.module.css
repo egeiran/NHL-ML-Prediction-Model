@@ -171,9 +171,12 @@
   background-color: var(--is);
 }
 
+/* Prikkene kommer fra linja, så ingenting står her før de lander. */
 .tom.rute span {
-  background-color: transparent;
+  opacity: 0;
+  transition: none;
 }
+
 
 .sesongTekst {
   max-width: 720px;

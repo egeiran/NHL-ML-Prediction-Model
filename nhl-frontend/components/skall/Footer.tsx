@@ -33,14 +33,6 @@ export function Footer() {
                             <dd>Python og scikit-learn</dd>
                         </div>
                         <div>
-                            <dt>Kjører daglig</dt>
-                            <dd>GitHub Actions</dd>
-                        </div>
-                        <div>
-                            <dt>Nettside</dt>
-                            <dd>Next.js på Vercel</dd>
-                        </div>
-                        <div>
                             <dt>Data</dt>
                             <dd>NHL og Norsk Tipping</dd>
                         </div>

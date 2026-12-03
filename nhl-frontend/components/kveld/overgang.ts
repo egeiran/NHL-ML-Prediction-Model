@@ -9,6 +9,9 @@
  * rullingen, går `v` samme vei tilbake: prikkene går inn i enden av linja der de
  * kom ut, og ut av toppen til masken. I ro vises de vanlige elementene. I
  * bevegelse tegnes prikkene og linja samlet på et lerret (`lib/strom.ts`).
+ *
+ * Det kommer én prikk ut av linja for hver kamp, så rutenettet er tomt til de
+ * lander, uansett hvor mange kamper det er. Tallet over teller dem som har landet.
  */
 
 import { ruteFor } from '@/lib/prognoser';
@@ -44,8 +47,12 @@ export interface Deler {
     kamper: HTMLElement | null;
     /** Rutenettet. `null` før sesongens første resultat. */
     rute: HTMLElement | null;
-    /** Klassen som tømmer rutene mens prikkene flyr. */
+    /** Tallet over rutenettet. `data-fasit` er teksten når alle har landet. */
+    tall: HTMLElement | null;
+    /** Klassen som skjuler rutene til prikkene har landet. */
     tom: string;
+    /** Klassen på en rute der modellen traff. */
+    fylt: string;
 }
 
 const MIN_BREDDE = 700;
@@ -56,6 +63,9 @@ const TYNN = STREK / PRIKK;
 /** Så lenge bruker farten på å endre seg når rullingen starter eller snur. */
 const TREGHET = 90;
 const TONER = 16;
+/** Så nær ruta, i piksler, er en prikk landet. Den telles litt før, så tallet vokser jevnt. */
+const LANDET = 3;
+const TELLES = 0.9;
 const MAKS_PIKSLER = 18e6;
 
 const VED: Record<Stilling, number> = { maske: 0, linje: 1, rute: 2 };
@@ -68,16 +78,18 @@ interface Form {
     inn: Inn | null;
     /** Fra enden av linja, eller rett fra masken når det ikke er noen linje. */
     ut: Ut | null;
+    /** Ruta hver prikk i `ut` lander i. */
+    celler: number[];
     /** Størrelsen i rutenettet, som andel av en prikk i masken. */
     ruteK: number;
 }
 
-export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: Deler): () => void {
+export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tall, tom, fylt }: Deler): () => void {
     const tegner = lerret.getContext('2d');
     const antall = MASKE.length;
     const ro = window.matchMedia('(prefers-reduced-motion: reduce)');
     const stil = getComputedStyle(document.documentElement);
-    const [SLATE, BLÅ, IS] = ['--slate', '--bla', '--is'].map((navn) => stil.getPropertyValue(navn).trim());
+    const [SLATE, BLÅ, IS, RING] = ['--slate', '--bla', '--is', '--ring-mork'].map((navn) => stil.getPropertyValue(navn).trim());
     const tilBlå = toner(SLATE, BLÅ);
     const tilIs = toner(BLÅ, IS);
     const tilIsRett = toner(SLATE, IS);
@@ -97,7 +109,7 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
 
     /** `n` farger fra a til b. */
     function toner(a: string, b: string): string[] {
-        const tall = [a, b].map((f) => {
+        const rgb = [a, b].map((f) => {
             if (!tegner) return [0, 0, 0];
             tegner.fillStyle = f;
             const hex = String(tegner.fillStyle);
@@ -105,7 +117,7 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
         });
         return Array.from({ length: TONER }, (_, i) => {
             const t = i / (TONER - 1);
-            return `rgb(${tall[0].map((x, k) => Math.round(x + (tall[1][k] - x) * t)).join(' ')})`;
+            return `rgb(${rgb[0].map((x, k) => Math.round(x + (rgb[1][k] - x) * t)).join(' ')})`;
         });
     }
 
@@ -119,9 +131,14 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
             y: m.top - r.top + y * m.height + 0.5,
         }));
         const ruter = rute
-            ? Array.from(rute.children, (c) => {
+            ? Array.from(rute.children, (c, celle) => {
                   const b = c.getBoundingClientRect();
-                  return { x: b.left - r.left + b.width / 2, y: b.top - r.top + b.height / 2, k: b.width / PRIKK };
+                  return {
+                      x: b.left - r.left + b.width / 2,
+                      y: b.top - r.top + b.height / 2,
+                      k: b.width / PRIKK,
+                      celle,
+                  };
               })
             : [];
         const tavle = sti?.ownerSVGElement;
@@ -140,14 +157,18 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
         const ruteK = ruter.length ? ruter[0].k : 1;
         // De ytterste kommer ut først, så de nærmeste går inn i linja først på vei tilbake.
         if (ende) ruter.sort((a, b) => Math.hypot(b.x - ende.x, b.y - ende.y) - Math.hypot(a.x - ende.x, a.y - ende.y));
-        const plasser = ruter.length ? hjem.map((_, i) => ruter[ruteFor(i, antall, ruter.length)]) : null;
+        // Uten linje kommer prikkene rett fra masken. Da deler noen kamper prikk, eller noen prikker kamp.
+        const n = ende ? ruter.length : Math.max(antall, ruter.length);
+        const plasser = Array.from({ length: ruter.length ? n : 0 }, (_, i) => ruter[ruteFor(i, n, ruter.length)]);
+        const fra = plasser.map((_, i) => hjem[ruteFor(i, n, antall)]);
         return {
             bredde: r.width,
             høyde: r.height,
             hjem,
             linje,
             inn: linje ? inn(hjem, ved(linje, 0), linje.lengde) : null,
-            ut: plasser ? (ende ? ut(ende, plasser) : rett(hjem, plasser)) : null,
+            ut: plasser.length ? (ende ? ut(ende, plasser) : rett(fra, plasser)) : null,
+            celler: plasser.map((p) => p.celle),
             ruteK,
         };
     }
@@ -170,6 +191,15 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
         lerret.style.display = '';
         if (sti) sti.style.opacity = '';
         rute?.classList.remove(tom);
+        visTall();
+    }
+
+    /** Tallet over rutenettet: det som har landet, eller fasiten uten argumenter. */
+    function visTall(treff = 0, landet = 0, fasit = true) {
+        const tekst = tall?.firstChild;
+        if (!tall || !tekst) return;
+        tall.style.opacity = fasit || landet ? '' : '0';
+        tekst.nodeValue = fasit ? (tall.dataset.fasit ?? '') : `${treff} av ${landet}`;
     }
 
     /** Viser det som står i ro, og lerretet når noe beveger seg. */
@@ -180,8 +210,10 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
         maske.style.opacity = iMasken ? '' : '0';
         if (sti) sti.style.opacity = v >= 1 ? '' : '0';
         rute?.classList.toggle(tom, !iRutene);
-        // Rutenettet fylles mens prikkene tones ut, ellers byttes det i samme bilde.
+        if (iRutene || v <= 1) visTall(0, 0, iRutene);
+        // Lerretet tones ut over rutenettet. Andre veien byttes de i samme bilde.
         lerret.style.display = iRo && !iRutene ? '' : 'block';
+        lerret.style.transition = iRutene ? '' : 'none';
         lerret.style.opacity = iRutene ? '0' : '1';
     }
 
@@ -234,14 +266,35 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
         } else if (f.ut) {
             const t = f.inn ? (v - 1) * f.ut.tid : (v / 2) * f.ut.tid;
             farger = f.inn ? tilIs : tilIsRett;
-            for (let i = 0; i < antall; i += 1) {
+            const landet = new Set<number>();
+            let treff = 0;
+            tegner.strokeStyle = RING;
+            tegner.lineWidth = 2;
+            tegner.beginPath();
+            for (let i = 0; i < f.ut.baner.length; i += 1) {
                 const bane = f.ut.baner[i];
                 const d = f.inn ? utVed(f.ut, i, t) : rettVed(f.ut, i, t);
                 if (f.inn && d <= 0) continue;
                 const del = d / (bane.lengde || 1);
                 const start = f.inn ? TYNN : 1;
+                if (d >= TELLES * bane.lengde) {
+                    const celle = f.celler[i];
+                    const traff = rute?.children[celle]?.classList.contains(fylt) ?? false;
+                    if (traff && !landet.has(celle)) treff += 1;
+                    landet.add(celle);
+                    if (!traff && bane.lengde - d < LANDET) {
+                        // En bom blir en tom ring i det den lander.
+                        const p = ved(bane, bane.lengde);
+                        const radius = (PRIKK / 2) * f.ruteK - 1;
+                        tegner.moveTo(p.x + radius, p.y);
+                        tegner.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+                        continue;
+                    }
+                }
                 prikk(ved(bane, d), start + (f.ruteK - start) * mykt(del), mykt(d / Math.min(320, bane.lengde || 1)));
             }
+            tegner.stroke();
+            if (v < 2) visTall(treff, landet.size, false);
         }
         bøtter.forEach((bøtte, i) => {
             if (!bøtte.length) return;

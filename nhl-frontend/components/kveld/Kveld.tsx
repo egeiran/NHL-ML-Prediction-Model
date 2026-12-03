@@ -39,6 +39,7 @@ export function Kveld() {
     const sti = useRef<SVGPathElement>(null);
     const lerret = useRef<HTMLCanvasElement>(null);
     const rute = useRef<HTMLDivElement>(null);
+    const tall = useRef<HTMLSpanElement>(null);
     const [start, setStart] = useState<number>();
 
     const data = prognoser.data;
@@ -72,7 +73,9 @@ export function Kveld() {
             sti: sti.current,
             kamper: kamperRef.current,
             rute: rute.current,
+            tall: tall.current,
             tom: styles.tom,
+            fylt: styles.fylt,
         });
     }, [klar]);
 
@@ -122,6 +125,7 @@ export function Kveld() {
                     treff={treff.data}
                     backtest={backtest.data}
                     ruteRef={rute}
+                    tallRef={tall}
                 />
             ) : null}
         </div>
@@ -211,20 +215,26 @@ function Sesongen({
     treff,
     backtest,
     ruteRef,
+    tallRef,
 }: {
     rader: readonly Prognose[];
     treff: TreffData;
     backtest: BacktestData | null;
     ruteRef: React.RefObject<HTMLDivElement | null>;
+    tallRef: React.RefObject<HTMLSpanElement | null>;
 }) {
     const [hvem, setHvem] = useState<Hvem>('model');
     const { same } = treff;
+    const fasit = `${same[hvem].hits} av ${same.n}`;
     const valgt = (r: Prognose): Side | null => (hvem === 'model' ? r.pick : hvem === 'nt' ? r.nt_pick : 'home');
     return (
         <section className={`kant pa-mork ${styles.sesong}`}>
             <div className={styles.sesongTopp}>
-                <h2 className="bred hstor">
-                    {same[hvem].hits} av {same.n}
+                {/* Tallet teller opp mens prikkene lander (`overgang.ts`). Skjermlesere får fasiten. */}
+                <h2 className="bred hstor" aria-label={fasit}>
+                    <span ref={tallRef} aria-hidden="true" data-fasit={fasit}>
+                        {fasit}
+                    </span>
                 </h2>
                 <Valgrad
                     etikett="Riktige vinnere i år"
