@@ -1,11 +1,13 @@
 {
-  "generated_at": "2026-12-02T05:41:42.388845+00:00",
+  "generated_at": "2026-12-03T15:35:10.981088+00:00",
   "days_ahead": 3,
   "files": [
+    "accuracy.json",
     "elo.json",
     "matchups.json",
     "portfolio-all.json",
     "portfolio.json",
+    "predictions.json",
     "shadow.json",
     "strategy-ml.json",
     "teams.json",
