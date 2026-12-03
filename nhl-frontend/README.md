@@ -29,7 +29,7 @@ actions, route handlers eller `fs` i komponenter. `lib/data.ts` henter
 | --- | --- |
 | `/` | Kveldens prognoser og sesongens treff |
 | `/resultater` | Alle prognosene, og porteføljen med `?visning=portefolje` |
-| `/modellen` | Kalibrering, Elo-linja med fri kampanalyse (`?hjemme=BOS&borte=TOR`), uenighetene med Norsk Tipping |
+| `/modellen` | Regnestykket bak kveldens prognoser, det som er i bruk og testet, kalibrering, Elo-linja med fri kampanalyse (`?hjemme=BOS&borte=TOR`), uenighetene med Norsk Tipping |
 | `/kamp?id=` | Kampanalysen for én av kveldens kamper |
 
 ## 📂 Viktige filer
