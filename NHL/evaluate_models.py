@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-ML-eksperimenter: kan noen modell slå dagens Elo + back-to-back?
+ML-eksperimenter: kan noen modell slå Elo + back-to-back (M1)?
+
+A7, modellen i bruk, trenger lagtall CI ikke har. Den testes i forskningskoden
+(docs/model_research_2026-12.md), og tallene er frosset i models/a7_backtest.json.
 
 Walk-forward per sesong (utvidende vindu fra 2005/06): for hver testsesong
 trenes alt på sesongene før, og testes på sesongen. Ingen tuning på
@@ -14,13 +17,13 @@ To mål:
 
 Kandidater:
   M0  basisrater
-  M1  dagens modell: logistisk på elo_diff + b2b; ml2 via q (som i prod)
+  M1  logistisk på elo_diff + b2b; ml2 via q (i bruk fram til A7)
   M2  binær logistisk direkte på ml2, samme features
   M3  tunet Elo (K, hjemmefordel, regresjon, OT-score, margin of victory)
   M4  M3 + hvile/reise (hviledager, 3-på-4, bortetur, hjemmestrekk, tidssoner)
   M5  M4 + MoneyPuck (rullerende 5v5 xGF %, skudd, keeper-GSAx) – bare med
       --moneypuck PATH (all_teams.csv fra moneypuck.com, ikke-kommersiell
-      bruk med kreditering)
+      bruk med kreditering). Brukes ikke av jobbene lenger.
   M6  HistGradientBoosting på M4-/M5-featurene
   M7  Poisson-målmodell på ordinære mål (gir også totals)
 
@@ -30,6 +33,7 @@ treningssettet. 2020/21 (uten publikum) er med, men merket i rapporten.
 
     python evaluate_models.py                 # game.csv (2000–2020), uten nett
     python evaluate_models.py --with-api      # + NHL-APIet 2020/21 →
+    python evaluate_models.py --games games.pkl   # kamphistorikken fra train_a7.py
     python evaluate_models.py --moneypuck all_teams.csv
 
 Skriver docs/model_eval.md (eller --out).
@@ -392,21 +396,27 @@ def tune_elo(games: pd.DataFrame) -> Tuple[TuneConfig, List[Tuple[float, TuneCon
     return results[0][1], results
 
 
+# Kandidatene sida viser mot M1. M5–M7 vises ikke: M5 var MoneyPuck, og M6 og M7
+# bygget på den.
+SITE_CODES = ("M2", "M3", "M4")
+A7_BACKTEST = BASE_DIR / "models" / "a7_backtest.json"
+
+
 def site_candidates(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) -> List[Dict[str, object]]:
     """
-    Hva hver kandidat ga mot dagens modell (M1) på vinner inkl. OT: endring i
-    log loss per kamp med 95 %-intervall, og i hvor mange sesonger den var bedre.
+    Hva hver kandidat ga mot M1 på vinner inkl. OT: endring i log loss per kamp
+    med 95 %-intervall, og i hvor mange sesonger den var bedre.
     """
     ref = results["M1"].set_index("game_id")
     out: List[Dict[str, object]] = []
     for code, frame in results.items():
-        if code in ("M0", "M1"):
+        if code not in SITE_CODES:
             continue
         r = frame.set_index("game_id").loc[ref.index]
         diff = r["ll_ml2"] - ref["ll_ml2"]
         low, high = paired_ci(diff.to_numpy())
         out.append({
-            "code": code,
+            "code": code, "ref": "M1",
             "delta": round(float(diff.mean()), 4), "low": round(float(low), 4), "high": round(float(high), 4),
             # Som ✓ i rapporten: hele intervallet under null, før avrunding.
             "sure": bool(high < 0),
@@ -416,13 +426,12 @@ def site_candidates(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) ->
     return out
 
 
-def site_backtest(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) -> Dict[str, object]:
+def site_model(p: np.ndarray, y: np.ndarray) -> Dict[str, object]:
     """
-    Treff på vinner inkl. OT og kalibrering for dagens modell (M1), slik sida
-    viser dem. `p` er sjansen modellen ga laget den trodde mest på.
+    Treff på vinner inkl. OT og kalibrering, slik sida viser dem. `p` i punktene
+    er sjansen modellen ga laget den trodde mest på.
     """
-    ref = results["M1"]
-    p, home_won = ref["p_ml"].to_numpy(), ref["y_ml"].to_numpy() == 1
+    home_won = y == 1
     hit = (p >= 0.5) == home_won
     sure = np.maximum(p, 1 - p)
     points = []
@@ -431,13 +440,80 @@ def site_backtest(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) -> D
         if mask.any():
             points.append({"p": round(float(sure[mask].mean()), 4),
                            "won": round(float(hit[mask].mean()), 4), "n": int(mask.sum())})
+    return {"n": int(len(p)), "model_hits": int(hit.sum()), "home_hits": int(home_won.sum()), "calibration": points}
+
+
+def site_backtest(results: Dict[str, pd.DataFrame], seasons: Sequence[int],
+                  a7: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    """
+    backtest.json: A7 øverst (modellen i bruk), M1 og A7 hver for seg under
+    `models`, og det som er prøvd. A7 er frosset i models/a7_backtest.json
+    (train_a7.py), fordi CI ikke har lagtallene den trenger. M1 regnes her.
+    """
+    a7 = a7 or json.loads(A7_BACKTEST.read_text(encoding="utf-8"))
+    # A7 er frosset fram til den trenes på nytt. M1 og kandidatene vises på de samme sesongene.
+    seasons = [s for s in seasons if a7["first_season"] <= s <= a7["last_season"]]
+    results = {code: frame[frame["season"].isin(seasons)] for code, frame in results.items()}
+    ref = results["M1"]
+    hit = (ref["p_ml"] >= 0.5) == (ref["y_ml"] == 1)
+    m1 = {
+        "first_season": int(min(seasons)), "last_season": int(max(seasons)),
+        **site_model(ref["p_ml"].to_numpy(), ref["y_ml"].to_numpy()),
+        "log_loss": round(float(ref["ll_ml2"].mean()), 4),
+        "log_loss_reg": round(float(ref["ll_reg3"].mean()), 4),
+        "per_season": [
+            {"season": int(s), "n": int((ref["season"] == s).sum()), "hits": int(hit[ref["season"] == s].sum()),
+             "log_loss": round(float(ref.loc[ref["season"] == s, "ll_ml2"].mean()), 4)}
+            for s in seasons
+        ],
+    }
+    top = ("first_season", "last_season", "n", "model_hits", "home_hits", "calibration")
+    own = (*top, "log_loss", "log_loss_reg", "per_season", "vs_m1")
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "first_season": int(min(seasons)), "last_season": int(max(seasons)),
-        "n": int(len(ref)), "model_hits": int(hit.sum()), "home_hits": int(home_won.sum()),
-        "calibration": points,
-        "candidates": site_candidates(results, seasons),
+        "model": "A7",
+        **{k: a7[k] for k in top},
+        "candidates": [*a7["candidates"], *site_candidates(results, seasons)],
+        "models": {"A7": {k: a7[k] for k in own}, "M1": m1},
     }
+
+
+def require_same_games(site: Dict[str, object]) -> None:
+    """A7 og M1 i backtest.json skal gjelde de samme kampene. Ellers skrives den ikke."""
+    a7, m1 = site["models"]["A7"], site["models"]["M1"]
+    per = [{p["season"]: p["n"] for p in m["per_season"]} for m in (a7, m1)]
+    if a7["n"] != m1["n"] or a7["home_hits"] != m1["home_hits"] or per[0] != per[1]:
+        apart = sorted(s for s in set(per[0]) | set(per[1]) if per[0].get(s) != per[1].get(s))
+        raise RuntimeError(f"A7 har {a7['n']} kamper og M1 {m1['n']} i backtesten, ulikt i {apart}. "
+                           "backtest.json er ikke skrevet.")
+
+
+def a7_lines() -> List[str]:
+    """A7 i rapporten, fra de frosne tallene."""
+    a = json.loads(A7_BACKTEST.read_text(encoding="utf-8"))
+    v = a["vs_m1"]
+    return [
+        "", "## A7, modellen i bruk", "",
+        f"Målrating, skuddandel og back-to-back. Vinner inkl. OT: log loss {fmt(a['log_loss'])}, Δ mot M1 "
+        f"{fmt(v['delta'])} [{fmt(v['low'])}, {fmt(v['high'])}], bedre i {v['better']} av {v['seasons']} sesonger, "
+        f"{a['model_hits']} riktige av {a['n']}. Ordinær tid: {fmt(a['log_loss_reg'])}. Tallene er frosset fra "
+        "`model_research_2026-12.md` (K og c valgt på nytt for hver sesong); CI har ikke lagtallene A7 trenger. "
+        "Intervallene der er på spilledøgn, i tabellen over på kamper.",
+    ]
+
+
+# MoneyPuck er tatt ut av jobben (3. desember 2026). Tallene står som historikk.
+MONEYPUCK_HISTORY = [
+    "", "## Tidligere kjøring med MoneyPuck (2. desember 2026, gjøres ikke lenger)", "",
+    "Samme kamper og samme oppsett, med 5 mot 5-xG, skudd og keeperdata fra "
+    "[MoneyPuck.com](https://moneypuck.com) (fri for ikke-kommersiell bruk, med kreditering). Vinner inkl. OT, "
+    "Δ mot M1:", "",
+    "| | Modell | Log loss | Δ mot M1 | Bedre i |", "| --- | --- | ---: | --- | ---: |",
+    "| M5 | M4 + MoneyPuck | 0,6661 | -0,0036 [-0,0050, -0,0021] | 11 av 11 |",
+    "| M6 | HistGradientBoosting på M5 | 0,6695 | -0,0002 [-0,0018, 0,0013] | 6 av 11 |",
+    "| M7 | Poisson-målmodell på M5 | 0,6664 | -0,0033 [-0,0046, -0,0021] | 11 av 11 |", "",
+    "M6 og M7 i tabellen øverst er uten MoneyPuck og kan ikke sammenlignes med disse.",
+]
 
 
 def fmt(x: Optional[float], d: int = 4) -> str:
@@ -450,12 +526,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--moneypuck", type=Path, help="sti til MoneyPuck all_teams.csv")
     ap.add_argument("--out", type=Path, default=Path(os.environ.get("NHL_MODEL_EVAL_MD") or DEFAULT_OUT))
     ap.add_argument("--site-json", type=Path,
-                    help="skriv treffprosent og kalibrering for M1 hit (bare den månedlige fullkjøringen)")
+                    help="skriv backtest.json hit (bare den månedlige fullkjøringen)")
+    ap.add_argument("--games", type=Path, help="kamphistorikken som pickle, i stedet for APIet")
     ap.add_argument("--skip-tuning", action="store_true", help="hopp over Elo-gridsøket (rask kjøring)")
     args = ap.parse_args(argv)
     t0 = time.time()
 
-    if args.with_api:
+    if args.games:
+        games = pd.read_pickle(args.games)
+        n_api = int((games["season"] >= 20202021).sum())
+    elif args.with_api:
         games, n_api = load_games(include_api=True)
     else:
         games, n_api = historical_frame(), 0
@@ -488,7 +568,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     m4 = BASE_FEATURES + REST_FEATURES
     candidates: List[Tuple[str, str, pd.DataFrame, Callable]] = [
         ("M0", "Basisrater", prod_frame, base_rate_model),
-        ("M1", "Dagens: logistisk, Elo + b2b", prod_frame, three_way_model(BASE_FEATURES)),
+        ("M1", "Logistisk, Elo + b2b", prod_frame, three_way_model(BASE_FEATURES)),
         ("M2", "Binær logistisk på vinner inkl. OT", prod_frame, binary_ml_model(BASE_FEATURES)),
         ("M3", "Tunet Elo + b2b", tuned_frame, three_way_model(BASE_FEATURES)),
         ("M4", "M3 + hvile/reise", tuned_frame, three_way_model(m4)),
@@ -516,8 +596,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"Testsesonger: {', '.join(f'{s // 10000}/{s % 100:02d}' for s in test_seasons)}, "
         f"{len(ref)} kamper. Hver sesong er testet med modellen trent på alle sesongene før._",
         "",
-        "Log loss: lavere er bedre. Δ er forskjellen mot M1 (dagens modell) per kamp med parret "
-        "bootstrap, 95 %-intervall. Negativ Δ betyr bedre enn i dag. Kalibreringsstigning 1,0 = perfekt; "
+        "Log loss: lavere er bedre. Δ er forskjellen mot M1 (modellen i bruk fram til A7) per kamp med parret "
+        "bootstrap, 95 %-intervall. Negativ Δ betyr bedre enn M1. Kalibreringsstigning 1,0 = perfekt; "
         "under 1 = overkonfident.",
         "",
         "| | Modell | LL ordinær tid (HUB) | Δ mot M1 | LL vinner inkl. OT | Δ mot M1 | Kalibrering ML |",
@@ -546,7 +626,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             r["p_ml"].to_numpy(), r["y_ml"].to_numpy())
         lines.append(f"| {code} | {label} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} | {fmt(slope, 2)} |")
 
-    lines += ["", "✓ = signifikant bedre enn dagens modell (hele intervallet under null).", ""]
+    lines += ["", "✓ = signifikant bedre enn M1 (hele intervallet under null)."]
+    lines += a7_lines() + [""]
     lines += ["## Per sesong, vinner inkl. OT (log loss)", "",
               "| Sesong | n | " + " | ".join(c for c, *_ in candidates) + " |",
               "| --- | ---: | " + " | ".join("---:" for _ in candidates) + " |"]
@@ -580,10 +661,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             float(b.loc[b["season"] == s, "ll_ml2"].mean()) < float(ref.loc[ref["season"] == s, "ll_ml2"].mean())
             for s in test_seasons
         )
-        verdict = (f"**{best_ml[0]} slår dagens modell signifikant på vinner inkl. OT** "
+        verdict = (f"**{best_ml[0]} slår M1 signifikant på vinner inkl. OT** "
                    f"(Δ {fmt(best_ml[1])} per kamp, bedre i {wins} av {len(test_seasons)} sesonger).")
     else:
-        verdict = "**Ingen kandidat slår dagens modell signifikant på vinner inkl. OT.**"
+        verdict = "**Ingen kandidat i tabellen slår M1 signifikant på vinner inkl. OT.**"
     lines += ["", "## Konklusjon", "", verdict + " Forbedringer i log loss på 0,00x-nivå er reelle, men små "
               "mot NTs margin (~7 % på vinner inkl. OT): de flytter sjelden et spill over terskelen. "
               "Modellen alene blir derfor ikke en spillstrategi; den brukes som tilleggsinformasjon i "
@@ -591,12 +672,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if mp_feats:
         lines += ["_xG-, skudd- og keeperdata: [MoneyPuck.com](https://moneypuck.com) (fri for ikke-kommersiell bruk)._", ""]
     else:
-        lines += ["_M5 (MoneyPuck) er ikke med i denne kjøringen; kjør med `--moneypuck all_teams.csv`._", ""]
+        lines = lines[:-1] + MONEYPUCK_HISTORY + [""]
     lines.append(f"_Kjøretid {time.time() - t0:.0f} s._")
 
     if args.site_json:
-        args.site_json.write_text(
-            json.dumps(site_backtest(results, test_seasons), indent=2) + "\n", encoding="utf-8")
+        site = site_backtest(results, test_seasons)
+        require_same_games(site)
+        args.site_json.write_text(json.dumps(site, indent=2) + "\n", encoding="utf-8")
 
     report = "\n".join(lines) + "\n"
     print(report)

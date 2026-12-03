@@ -5,7 +5,7 @@ import pandas as pd
 from utils.data_loader import load_and_prepare_games
 from utils.elo import EloConfig, compute_elo_history, build_elo_feature_values
 from utils.feature_engineering import build_team_long_df, get_feature_columns
-from utils.model_utils import load_model
+from utils.frozen_model import load_model
 
 
 LABELS = ["Home Win", "OT / SO", "Away Win"]
@@ -105,7 +105,6 @@ def predict_match(
     away_abbr: str,
     game_path: str = "data/game.csv",
     team_path: str = "data/team_info.csv",
-    model_path: str = "models/nhl_model.pkl",
 ):
     print(f"Loading games and teams...")
     games_df, id_to_abbr, abbr_to_id = load_and_prepare_games(
@@ -122,8 +121,8 @@ def predict_match(
     # Vis siste 5 kamper for begge lagene
     display_last_5_games(long_df, home_abbr, away_abbr)
 
-    print("Loading model...")
-    model = load_model(model_path)
+    print("Loading model (M1: game.csv har bare resultater)...")
+    model = load_model("M1")
 
     print(f"Building feature row for {home_abbr} vs {away_abbr}...")
     X_input = build_feature_row(home_abbr, away_abbr, elo_ratings, elo_config)

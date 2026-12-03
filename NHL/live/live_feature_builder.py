@@ -1,4 +1,5 @@
 # live/live_feature_builder.py
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -6,6 +7,8 @@ from typing import Optional
 import pandas as pd
 
 from live.nhl_api import plays_on
+from live.nhl_results import CURRENT_TEAMS
+from utils import a7
 from utils.elo import (
     build_elo_feature_values,
     load_last_seasons,
@@ -13,7 +16,7 @@ from utils.elo import (
     resolve_ratings_path,
     season_id,
 )
-from utils.feature_engineering import get_feature_columns
+from utils.feature_engineering import LIVE_FEATURE_COLUMNS
 from utils.team_alias import to_canonical, to_display
 
 ELO_RATINGS_PATH = "models/elo_ratings.json"
@@ -54,12 +57,11 @@ def _get_elo():
     if "ratings" not in _ELO_CACHE or _ELO_CACHE.get("mtime") != mtime:
         ratings, config = load_ratings(str(resolved))
         if not ratings:
-            # Modellen er trent med Elo-features. Uten ratings får alle lag
-            # base-rating, og prediksjonene blir stille feil – da er det bedre
-            # å feile høylytt enn å publisere tall som ser riktige ut.
+            # M1 er trent på Elo. Uten ratings får alle lag base-rating, og
+            # prognosene blir stille feil. Da er det bedre å ikke ha noen.
             raise RuntimeError(
                 f"Elo-ratings mangler eller er tomme ({resolved}). "
-                "Kjør train_model.py eller update_elo_ratings.py."
+                "Kjør update_elo_ratings.py."
             )
         _ELO_CACHE["ratings"] = ratings
         _ELO_CACHE["config"] = config
@@ -73,18 +75,44 @@ def _get_last_seasons():
     return _ELO_CACHE.get("last_season") or {}
 
 
+# Samme regel for ratingene bak A7.
+_A7_CACHE = {}
+
+
+def _get_a7() -> a7.Ratings:
+    try:
+        mtime = os.path.getmtime(a7.STATE_PATH)
+    except OSError:
+        mtime = None
+    if "ratings" not in _A7_CACHE or _A7_CACHE.get("mtime") != mtime:
+        _A7_CACHE["ratings"] = a7.Ratings.from_dict(a7.load_state()["current"])
+        _A7_CACHE["mtime"] = mtime
+    return _A7_CACHE["ratings"]
+
+
+def _a7_team(abbr: str, ratings: a7.Ratings) -> str:
+    """Lagnøkkelen i ratingene. Et nytt lag starter på 0; en ukjent kode er en feil."""
+    team = a7.franchise(abbr)
+    if team not in ratings.season and to_display(team) not in CURRENT_TEAMS:
+        raise RuntimeError(f"{abbr} har ingen rating")
+    return team
+
+
 def build_live_features(
     away_abbr: str,
     home_abbr: str,
     game_date: Optional[str] = None,
 ) -> pd.DataFrame:
     """
-    Lager en rad med nøyaktig de samme features som treningsdataen brukte.
+    En rad med nøyaktig de samme features som treningsdataen brukte, for begge
+    modellene: `ne_diff` og `evs_diff` (A7), `elo_diff` (M1) og back-to-back.
 
     `game_date` er nordamerikansk kampdato (se local_game_date). Den avgjør
     back-to-back (spilte laget grunnseriekamp dagen før?) og hvilken sesong
-    Elo-ratingen skal gjelde for. Uten dato (egendefinerte matchups) regnes
+    ratingene skal gjelde for. Uten dato (egendefinerte matchups) regnes
     ingen av lagene som slitne, og sesongen er dagens.
+
+    Mangler Elo, er `elo_diff` NaN. Da har M1 ikke noe svar, men A7 har det.
     """
     home_canon = to_canonical(home_abbr)
     away_canon = to_canonical(away_abbr)
@@ -100,21 +128,32 @@ def build_live_features(
         home_b2b = away_b2b = 0
         season = season_id(datetime.now(timezone.utc).date())
 
-    # Elo slås opp på kanonisk forkortelse (ARI), og lag som ikke har spilt i
-    # kampens sesong ennå regresseres mot snittet – slik treningen gjør.
-    elo_ratings, elo_config = _get_elo()
-    elo = build_elo_feature_values(
-        home_canon,
-        away_canon,
-        elo_ratings,
-        elo_config,
-        season=season,
-        last_season=_get_last_seasons(),
-    )
+    # Ratingene slås opp på kanonisk forkortelse (ARI). Lag som ikke har spilt i
+    # kampens sesong ennå, får ratingen trukket mot snittet, som i treningen.
+    ratings = _get_a7()
+    diff = ratings.diff(_a7_team(home_canon, ratings), _a7_team(away_canon, ratings), season)
+
+    try:
+        elo_ratings, elo_config = _get_elo()
+        elo_diff = build_elo_feature_values(
+            home_canon,
+            away_canon,
+            elo_ratings,
+            elo_config,
+            season=season,
+            last_season=_get_last_seasons(),
+        )["elo_diff"]
+    except (RuntimeError, OSError, ValueError) as exc:
+        if not _ELO_CACHE.get("warned"):
+            print(f"  [WARN] Elo mangler, så M1 regnes ikke: {exc}")
+            _ELO_CACHE["warned"] = True
+        elo_diff = math.nan
 
     row = {
-        "elo_diff": elo["elo_diff"],
+        "ne_diff": diff["ne"],
+        "evs_diff": diff["evs"],
+        "elo_diff": elo_diff,
         "home_b2b": home_b2b,
         "away_b2b": away_b2b,
     }
-    return pd.DataFrame([row], columns=get_feature_columns())
+    return pd.DataFrame([row], columns=LIVE_FEATURE_COLUMNS)

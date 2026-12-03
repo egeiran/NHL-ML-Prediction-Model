@@ -2,11 +2,11 @@
 """
 Offline-test av rapportlogikken og den statiske eksporten.
 
-Stubber NHL-APIet, odds-APIet og modellen, så testen krever verken nettverk
-eller en trent `models/nhl_model.pkl`. Den leser `data/team_info.csv` og
-`models/elo_ratings.json` fra repoet, men asserter aldri på innholdet i filer
-pipelinen skriver om (`data/bet_*.csv`, `models/elo_ratings.json`): der bygges
-fixtures, ellers ville testene begynt å feile natta etter en kjøring. Dekker
+Stubber NHL-APIet, odds-APIet og modellen, så testen krever ikke nettverk. Den
+leser `data/team_info.csv`, `models/elo_ratings.json` og `models/a7_ratings.json`
+fra repoet, men asserter aldri på innholdet i filer pipelinen skriver om
+(`data/bet_*.csv`, ratingene): der bygges fixtures, ellers ville testene begynt å
+feile natta etter en kjøring. Dekker
 særlig feilmodusene som avgjør hva som havner på den statiske sida:
 
   - normal eksport skriver alle filene og alle lagkombinasjoner
@@ -50,6 +50,7 @@ DEFUNCT = {"PHX", "ATL"}
 class FakeModel:
     """Minimal stand-in for produksjonsmodellen."""
 
+    code = "A7"
     classes_ = np.array([0, 1, 2])
 
     def predict_proba(self, X):
@@ -137,7 +138,7 @@ def install_stubs(teams_with_data=None):
 
     rs.get_team_recent_games = get_recent
     lfb.plays_on = plays_on
-    predictions_log.fetch_schedule = lambda first, last, get_json=None: []
+    predictions_log.fetch_schedule = lambda first, last, get_json=None, game_types=(2,): []
     rs.get_nhl_matches_range = fake_odds
     # Diskcachen omgås så testen ikke plukker opp ekte data.
     rs.get_cached_team_games = lambda abbr: None
@@ -174,6 +175,7 @@ def test_value_report():
     assert len(report) == 3
     assert report[0]["home_abbr"] == "BOS"
     assert report[0]["best_value"] in {"home", "draw", "away"}
+    assert report[0]["model"] == "A7"
     # Ufullstendige odds skal ikke gi en anbefaling ...
     assert report[1]["best_value"] is None
     # ... men modellodds beregnes uansett.
@@ -196,7 +198,7 @@ def test_value_report_raises_when_most_games_lack_data():
 
 
 def test_elo_guard_rejects_empty_ratings():
-    """Uten Elo-ratings blir 4 av 18 features konstante – da skal vi feile."""
+    """Uten Elo-ratings ville M1 gitt alle lag samme rating. Da er det bedre å ikke ha noe svar."""
     from live import live_feature_builder as lfb
     from utils.elo import EloConfig
 
@@ -262,12 +264,19 @@ def test_full_export(tmp: Path):
     # data/predictions.csv rulles hver dag; reglene testes i test_predictions.py.
     predictions = files["predictions.json"]
     assert {"season", "updated_at", "rows", "upcoming", "next_days", "example"} <= set(predictions)
-    assert all("steps" in r for r in predictions["upcoming"])
-    assert predictions["example"]["elo_diff"] == 100
+    assert all({"steps", "steps_m1"} <= set(r) for r in predictions["upcoming"])
+    assert predictions["example"]["goals_diff"] == 0.4 and predictions["example"]["shots_diff"] == 5.0
+    assert predictions["model"] == "A7"
+    ratings = predictions["ratings"]
+    assert {"through", "last_game", "days_behind", "stale", "stale_after_days", "updated_at"} <= set(ratings)
+    assert set(ratings["teams"]) == set(ex.CURRENT_TEAMS) and "ARI" not in ratings["teams"]
+    assert all({"model", "p_ml_home_m1"} <= set(r) for r in predictions["rows"] + predictions["upcoming"])
     assert all(r["final"] and r["winner"] in {"home", "away"} for r in predictions["rows"])
     assert not any(r["final"] for r in predictions["upcoming"])
-    assert {"coverage", "all", "same", "calibration"} <= set(files["accuracy.json"])
+    assert {"coverage", "all", "same", "calibration", "model_change", "before_change", "since_change",
+            "model_changes", "models", "head_to_head"} <= set(files["accuracy.json"])
     assert all(0 < m["prob_ml_home"] < 1 for m in matchups["matchups"].values())
+    assert all(m["prob_ml_home_m1"] is None or 0 < m["prob_ml_home_m1"] < 1 for m in matchups["matchups"].values())
     assert all({"pick", "winner", "game_id"} <= set(b) for b in files["portfolio.json"]["bets"])
 
     # portfolio.json er nyeste sesong; portfolio-all.json er hele historikken,
@@ -312,62 +321,109 @@ def test_steps_explain_the_logged_prediction():
     import export_site_data as ex
 
     original = ex.predict_rows, ex.build_live_features
-    ex.predict_rows = lambda frame: [
-        {"prob_ml_home": 0.54 + r.elo_diff / 1000 - 0.04 * r.home_b2b + 0.05 * r.away_b2b}
+    ex.predict_rows = lambda frame, model=None: [
+        {"prob_ml_home": round(
+            0.54 + (r.elo_diff / 1000 if model else r.ne_diff / 10 + r.evs_diff / 2)
+            - 0.04 * r.home_b2b + 0.05 * r.away_b2b, 4)}
         for r in frame.itertuples()
     ]
+    row = {"ne_diff": 0.204, "evs_diff": 0.06, "elo_diff": 12.0, "home_b2b": 0, "away_b2b": 1}
 
     def features(away, home, game_date=None):
         if home == "BOS":
-            raise RuntimeError("uten Elo")
-        return pd.DataFrame([{"elo_diff": 26.04, "home_b2b": 0, "away_b2b": 1}])
+            raise RuntimeError("uten rating")
+        return pd.DataFrame([row])
 
     ex.build_live_features = features
     try:
         games = [
-            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.616},
-            # Loggen sier noe annet enn modellen nå, og Elo mangler: ingen av dem vises.
-            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.63},
+            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.6404, "p_ml_home_m1": 0.6012},
+            # Loggen sier noe annet enn modellen nå, og ratingen mangler: ingen av dem vises.
+            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.65},
             {"home": "BOS", "away": "MTL", "date": "2026-12-03", "p_ml_home": 0.55},
         ]
         ex.attach_steps(games)
         assert games[0]["steps"] == {
-            "elo_diff": 26.0, "home_b2b": 0, "away_b2b": 1, "home": 0.54, "elo": 0.566, "rest": 0.616,
+            "goals_diff": 0.2, "shots_diff": 3.0, "home_b2b": 0, "away_b2b": 1,
+            "home": 0.54, "goals": 0.5604, "shots": 0.5904, "rest": 0.6404,
+        }
+        assert games[0]["steps_m1"] == {
+            "elo_diff": 12.0, "home_b2b": 0, "away_b2b": 1, "home": 0.54, "elo": 0.552, "rest": 0.6012,
         }
         assert games[1]["steps"] is None and games[2]["steps"] is None
+        # Uten M1 i loggen vises ikke M1s regnestykke.
+        assert games[1]["steps_m1"] is None and games[2]["steps_m1"] is None
         # Et lite avvik vises, men ender på tallet i loggen.
-        near = [{**games[0], "p_ml_home": 0.6149}]
+        near = [{**games[0], "p_ml_home": 0.6393}]
         ex.attach_steps(near)
-        assert (near[0]["steps"]["elo"], near[0]["steps"]["rest"]) == (0.566, 0.6149)
-        ex.build_live_features = lambda *a, **k: pd.DataFrame([{"elo_diff": 26.0, "home_b2b": 0, "away_b2b": 0}])
-        rested = [{**games[0], "p_ml_home": 0.5651}]
+        assert (near[0]["steps"]["shots"], near[0]["steps"]["rest"]) == (0.5904, 0.6393)
+        row["away_b2b"] = 0
+        rested = [{**games[0], "p_ml_home": 0.5896}]
         ex.attach_steps(rested)
-        assert rested[0]["steps"]["elo"] == rested[0]["steps"]["rest"] == 0.5651
-        assert ex.example_steps()["elo"] == 0.64
-        ex.predict_rows = lambda frame: 1 / 0
-        assert ex.example_steps() is None
+        assert rested[0]["steps"]["shots"] == rested[0]["steps"]["rest"] == 0.5896
+        assert ex.example_steps()["goals"] == 0.58
+        assert ex.elo_steps(dict(ex.EXAMPLE_FEATURES))["elo"] == 0.64
+        ex.predict_rows = lambda frame, model=None: 1 / 0
+        assert ex.example_steps() is None and ex.elo_steps(dict(ex.EXAMPLE_FEATURES)) is None
     finally:
         ex.predict_rows, ex.build_live_features = original
 
 
-def test_candidates_are_measured_against_todays_model():
+def test_steps_of_the_real_model_are_additive():
+    """Med de frosne koeffisientene: stegene går fra hjemmebane til prosenten, og hvert ledd drar riktig vei."""
+    import export_site_data as ex
+    from utils.frozen_model import load_model
+
+    saved = rs._cache.get("data")
+    rs._cache["data"] = {"model": load_model()}
+    try:
+        steps = ex.prediction_steps({"ne_diff": 0.8049, "evs_diff": 0.28064, "home_b2b": 0, "away_b2b": 0})
+        # WSH–VAN 1. desember 2026 i docs/model_research_2026-12.md.
+        assert [round(100 * steps[k], 1) for k in ("home", "goals", "shots", "rest")] == [53.6, 68.1, 79.6, 79.6]
+        assert (steps["goals_diff"], steps["shots_diff"]) == (0.8, 14.0)
+        tired = ex.prediction_steps({"ne_diff": 0.0, "evs_diff": 0.0, "home_b2b": 1, "away_b2b": 0})
+        assert tired["home"] == tired["goals"] == tired["shots"] > tired["rest"]
+        # M1 på samme kamp, og uten Elo har den ikke noe svar.
+        old = ex.elo_steps({"elo_diff": 100.0, "home_b2b": 0, "away_b2b": 1})
+        assert 0.5 < old["home"] < old["elo"] < old["rest"] < 0.8
+        assert ex.elo_steps({"elo_diff": float("nan"), "home_b2b": 0, "away_b2b": 0}) is None
+    finally:
+        rs._cache["data"] = saved
+
+
+def test_backtest_json_describes_a7_and_m1():
+    import numpy as np_
     import pandas as pd
 
     import evaluate_models as em
 
     def frame(*losses):
+        n = len(losses)
         return pd.DataFrame({
-            "game_id": range(len(losses)), "season": [20242025, 20242025, 20252026, 20252026], "ll_ml2": losses,
+            "game_id": range(n), "season": [20242025, 20242025, 20252026, 20252026], "ll_ml2": losses,
+            "ll_reg3": [1.0] * n, "p_ml": [0.6, 0.4, 0.7, 0.55], "y_ml": [1, 1, 1, 0],
         })
 
-    out = em.site_candidates(
-        {"M0": frame(1, 1, 1, 1), "M1": frame(0.7, 0.7, 0.7, 0.7), "M5": frame(0.6, 0.6, 0.6, 0.6),
-         "M6": frame(0.6, 0.6, 0.8, 0.8)},
-        [20242025, 20252026],
-    )
-    assert [c["code"] for c in out] == ["M5", "M6"]
-    assert out[0] == {"code": "M5", "delta": -0.1, "low": -0.1, "high": -0.1, "sure": True, "better": 2, "seasons": 2}
+    results = {"M0": frame(1, 1, 1, 1), "M1": frame(0.7, 0.7, 0.7, 0.7), "M3": frame(0.6, 0.6, 0.6, 0.6),
+               "M4": frame(0.6, 0.6, 0.8, 0.8), "M6": frame(0.5, 0.5, 0.5, 0.5), "M7": frame(0.5, 0.5, 0.5, 0.5)}
+    seasons = [20242025, 20252026]
+    out = em.site_candidates(results, seasons)
+    assert [c["code"] for c in out] == ["M3", "M4"], "M5–M7 vises ikke"
+    assert out[0] == {"code": "M3", "ref": "M1", "delta": -0.1, "low": -0.1, "high": -0.1, "sure": True,
+                      "better": 2, "seasons": 2}
     assert out[1]["better"] == 1 and out[1]["high"] > 0 and out[1]["sure"] is False
+
+    data = em.site_backtest(results, seasons)  # A7 fra den frosne fila i repoet
+    assert data["model"] == "A7" and data["n"] == data["models"]["A7"]["n"] == 13524
+    assert data["model_hits"] == 8049 and data["home_hits"] == 7306
+    assert sum(p["n"] for p in data["calibration"]) == data["n"]
+    assert sum(s["hits"] for s in data["models"]["A7"]["per_season"]) == data["model_hits"]
+    m1 = data["models"]["M1"]
+    assert (m1["n"], m1["model_hits"], m1["home_hits"]) == (4, 2, 3)
+    refs = {c["ref"] for c in data["candidates"]}
+    assert refs == {"A7", "M1"} and not {"M5", "M6", "M7"} & {c["code"] for c in data["candidates"]}
+    assert "oneypuck" not in json.dumps(data).lower()
+    assert np_.isfinite([c["delta"] for c in data["candidates"]]).all()
 
 
 def test_export_keeps_previous_files_when_nhl_api_is_down(tmp: Path):
@@ -452,10 +508,11 @@ def test_utah_uses_canonical_elo_and_display_schedule():
     ari = lfb.build_live_features("MTL", "ARI", game_date="2026-12-10")
 
     assert uta.equals(ari)
-    assert list(uta.columns) == ["elo_diff", "home_b2b", "away_b2b"]
+    assert list(uta.columns) == ["ne_diff", "evs_diff", "elo_diff", "home_b2b", "away_b2b"]
     assert uta["home_b2b"].iloc[0] == 1 and uta["away_b2b"].iloc[0] == 0
     assert set(asked) == {"UTA", "MTL"}
     assert uta["elo_diff"].iloc[0] != 0  # ARI har en ekte rating, ikke base
+    assert uta["ne_diff"].iloc[0] != 0 and uta["evs_diff"].iloc[0] != 0
 
     # Uten kampdato (egendefinert matchup) er ingen av lagene slitne.
     no_date = lfb.build_live_features("MTL", "UTA")
@@ -605,27 +662,48 @@ def test_local_game_date_and_back_to_back_match_training():
     assert (b2b.loc[3, "home_b2b"], b2b.loc[3, "away_b2b"]) == (0, 0)
 
 
-def test_model_version_check():
-    """ensure_model.py trener på nytt når artefaktet ikke matcher dagens modell."""
+def test_frozen_models_load_and_pick_their_own_columns():
+    """Begge modellene regnes på den samme raden. En rad uten tall gir feil, ikke et tall."""
     import pandas as pd
-    from utils.feature_engineering import get_feature_columns
-    from utils.model_utils import (
-        model_age_days,
-        model_is_current,
-        train_outcome_model,
-        train_random_forest,
-    )
+    from utils import frozen_model as fm
+    from utils.feature_engineering import A7_FEATURE_COLUMNS, LIVE_FEATURE_COLUMNS, get_feature_columns
 
-    cols = get_feature_columns()
+    a7, m1 = fm.load_model(), fm.load_model("M1")
+    assert (a7.code, a7.features, m1.features) == (fm.PRODUCTION, A7_FEATURE_COLUMNS, get_feature_columns())
+    row = pd.DataFrame([{"ne_diff": 0.2, "evs_diff": -0.05, "elo_diff": 30.0, "home_b2b": 0, "away_b2b": 1}])
+    assert list(row.columns) == LIVE_FEATURE_COLUMNS
+    for model in (a7, m1):
+        p = model.predict_proba(row)
+        assert p.shape == (1, 3) and abs(p.sum() - 1) < 1e-12 and list(model.classes_) == [0, 1, 2]
+        assert abs(model.predict_proba(row[row.columns[::-1]]) - p).max() < 1e-15
+        meta = fm.model_metadata(model)
+        assert {"intercept", "slope"} <= set(meta["ot_home"]) and meta["feature_columns"] == model.features
+    # Uten Elo har M1 ikke noe svar, men A7 har det.
+    blind = row.assign(elo_diff=float("nan"))
+    assert abs(a7.predict_proba(blind) - a7.predict_proba(row)).max() == 0
+    try:
+        m1.predict_proba(blind)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("M1 skulle feilet uten Elo")
+
+
+def test_frozen_model_matches_scikit_learn():
+    from sklearn.linear_model import LogisticRegression
+
+    import pandas as pd
+    from utils import frozen_model as fm
+
     rng = np.random.RandomState(0)
-    X = pd.DataFrame(rng.normal(size=(90, len(cols))), columns=cols)
-    y = np.tile([0, 1, 2], 30)
-
-    model = train_outcome_model(X, y)
-    assert model_is_current(model, cols)
-    assert model_age_days(model) < 1
-    assert not model_is_current(model, cols + ["home_team_id"])
-    assert not model_is_current(train_random_forest(X, y), cols)
+    X = rng.normal(size=(300, 2))
+    y = np.tile([0, 1, 2], 100)
+    X[:, 0] += y
+    mean, scale = X.mean(axis=0), X.std(axis=0)
+    fit = LogisticRegression(max_iter=3000).fit((X - mean) / scale, y)
+    frozen = fm.FrozenModel(fm.freeze("A7", "test", ["a", "b"], mean, scale, fit.coef_, fit.intercept_, {}, {}))
+    expected = fit.predict_proba((X - mean) / scale)
+    assert abs(frozen.predict_proba(pd.DataFrame(X, columns=["a", "b"])) - expected).max() < 1e-12
 
 
 def _report_game(**overrides):
@@ -1172,13 +1250,13 @@ def test_bet_entry_logs_all_three_outcomes(tmp: Path):
 def _new_fields() -> set:
     import bet_tracker as bt
 
-    return set(bt.OUTCOME_FIELDS) | set(bt.CLOSING_FIELDS)
+    return set(bt.OUTCOME_FIELDS) | set(bt.CLOSING_FIELDS) | {"model"}
 
 
 def write_legacy_history(path: Path) -> list[dict]:
     """
-    Skriver en `bet_history.csv` slik den så ut FØR utfalls- og
-    sluttoddskolonnene kom: headeren er `BET_FIELDS` minus begge.
+    Skriver en `bet_history.csv` slik den så ut FØR utfalls-, sluttodds- og
+    modellkolonnene kom: headeren er `BET_FIELDS` minus dem.
 
     Fixturen bygges her og leses aldri fra `data/bet_history.csv`. Den ekte fila
     skrives om med den nye headeren første gang pipelinen kjører `save_history`,
@@ -1281,7 +1359,7 @@ def test_legacy_rows_survive_a_read_write_round_trip(tmp: Path):
     for row in rows:
         for field in (*bt.OUTCOME_FIELDS, *bt.CLOSING_ODDS_FIELDS):
             assert row[field] is None, field
-        assert row["close_odds_at"] == ""
+        assert row["close_odds_at"] == "" and row["model"] == ""
 
     # Verdiene fra fila skal være der, typekonvertert men uendret.
     first, last = rows[0], rows[-1]
@@ -1589,7 +1667,11 @@ def main() -> int:
             ("form_regular_season", test_form_games_are_regular_season_and_roll_into_last_season, False),
             ("elo_season_regression", test_elo_is_regressed_before_a_teams_first_game_of_the_season, False),
             ("b2b_and_local_date", test_local_game_date_and_back_to_back_match_training, False),
-            ("model_version", test_model_version_check, False),
+            ("frozen_models", test_frozen_models_load_and_pick_their_own_columns, False),
+            ("frozen_equals_sklearn", test_frozen_model_matches_scikit_learn, False),
+            ("steps", test_steps_explain_the_logged_prediction, False),
+            ("steps_additive", test_steps_of_the_real_model_are_additive, False),
+            ("backtest_json", test_backtest_json_describes_a7_and_m1, False),
             ("early_season_skip", test_no_bets_before_both_teams_have_played_enough_games, False),
             ("closing_odds", test_closing_odds_are_recorded_just_before_start, False),
             ("rejected_shadow_ledger", test_rejected_bets_go_to_the_shadow_ledger, False),

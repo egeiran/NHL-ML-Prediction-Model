@@ -1,10 +1,8 @@
 # predict_live.py
 import argparse
-from utils.model_utils import load_model
+from utils.frozen_model import load_model
 from live.live_feature_builder import build_live_features
 
-
-MODEL_PATH = "models/nhl_model.pkl"
 
 
 def predict_live_match(away_abbr: str, home_abbr: str):
@@ -15,13 +13,13 @@ def predict_live_match(away_abbr: str, home_abbr: str):
 
     print(f"\n=== Live prediction: {away_abbr} @ {home_abbr} ===")
 
-    # 1) Bygg feature-row (Elo fra ratings-fila)
+    # 1) Bygg feature-row (ratingene fra models/)
     X = build_live_features(away_abbr, home_abbr)
     print("\nInput-features til modellen:")
     print(X)
 
     # 2) Last modellen
-    model = load_model(MODEL_PATH)
+    model = load_model()
 
     # 3) Prediker sannsynligheter
     probs = model.predict_proba(X)[0]
@@ -57,7 +55,7 @@ def predict_live_match(away_abbr: str, home_abbr: str):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Live NHL-kampprediksjon basert på Elo."
+        description="Live NHL-kampprediksjon."
     )
     parser.add_argument("away", type=str, help="Bortelagets NHL-kode, f.eks. BOS")
     parser.add_argument("home", type=str, help="Hjemmelagets NHL-kode, f.eks. DET")

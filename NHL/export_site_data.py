@@ -13,9 +13,11 @@ workflowen og legger ferdig beregnet data i `nhl-frontend/public/data/`:
   matchups.json      - forhåndsberegnet prediksjon for alle lagkombinasjoner
   elo.json           - Elo-ratings for de 32 aktive lagene (visningsforkortelser)
   predictions.json   - prognoseloggen for sesongen: hver kamp med modellens lag,
-                       Norsk Tippings lag og vinneren, pluss kommende kamper
+                       Norsk Tippings lag og vinneren, M1s tall ved siden av,
+                       kommende kamper med regnestykke, og ratingene bak A7
   accuracy.json      - treffsikkerhet på vinner: modell, Norsk Tipping og
-                       hjemmelaget på de samme kampene
+                       hjemmelaget på de samme kampene, modellbyttene og
+                       tallene for hver modell
   shadow.json        - skyggeloggen (kampene som røk på EV-terskelen eller oddstaket)
   meta.json          - når dataen ble generert, hvilke filer som finnes og
                        pipelinens EV-/odds-terskler
@@ -57,6 +59,9 @@ from report_service import (
     list_teams,
     predict_rows,
 )
+from utils import a7
+from utils.elo import season_id
+from utils.frozen_model import load_model
 from utils.team_alias import to_canonical, to_display
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -154,12 +159,24 @@ def build_matchups(teams: List[Dict[str, str]]) -> Dict[str, Any]:
             + (f": {first_error}" if first_error else "")
         )
 
-    predictions = predict_rows(pd.concat(feature_rows, ignore_index=True))
+    features = pd.concat(feature_rows, ignore_index=True)
+    predictions = predict_rows(features)
+    for row, p in zip(predictions, _m1_rows(features)):
+        row["prob_ml_home_m1"] = p
 
     return {
         "teams": {abbr: s for abbr, s in team_summaries.items() if abbr in usable},
         "matchups": dict(zip(keys, predictions)),
     }
+
+
+def _m1_rows(features: pd.DataFrame) -> List[Optional[float]]:
+    """M1s sjanse per rad. Mangler Elo, er alle None: da har M1 ikke noe svar."""
+    try:
+        return [p["prob_ml_home"] for p in predict_rows(features, load_model("M1"))]
+    except Exception as exc:  # eldre modell til sammenligning, skal ikke velte eksporten
+        print(f"  [WARN] M1: {type(exc).__name__}: {exc}")
+        return [None] * len(features)
 
 
 def build_elo(generated_at: str) -> Dict[str, Any]:
@@ -215,6 +232,10 @@ def build_shadow() -> List[Dict[str, Any]]:
     return load_shadow()
 
 
+def _rounded(p: Optional[float]) -> Optional[float]:
+    return None if p is None else round(p, 4)
+
+
 def _prediction_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """En rad fra prognoseloggen slik frontend leser den."""
     p = row["p_ml_home"]
@@ -224,10 +245,13 @@ def _prediction_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "start_time": row["start_time"],
         "home": row["home_abbr"],
         "away": row["away_abbr"],
-        "p_ml_home": None if p is None else round(p, 4),
+        "p_ml_home": _rounded(p),
         "p_home": row["p_home"],
         "p_draw": row["p_draw"],
         "p_away": row["p_away"],
+        # Modellen som regnet prognosen, og M1s tall for samme kamp når det er logget.
+        "model": predictions_log.model_of(row),
+        "p_ml_home_m1": _rounded(predictions_log.prob_by(row, "M1")),
         "home_b2b": row["home_b2b"],
         "away_b2b": row["away_b2b"],
         "pick": predictions_log.pick(row),
@@ -240,60 +264,102 @@ def _prediction_row(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# Eksempelet /modellen viser når ingen kommende kamp har et regnestykke: 100
-# bedre i Elo hjemme, mot et lag som spilte i går.
-EXAMPLE_FEATURES = {"elo_diff": 100.0, "home_b2b": 0, "away_b2b": 1}
+# Eksempelet /modellen viser når ingen kommende kamp har et regnestykke: 0,4 mål
+# og 5 prosentpoeng av skuddene bedre hjemme, mot et lag som spilte i går.
+# 100 i Elo er M1s eksempel.
+EXAMPLE_FEATURES = {"ne_diff": 0.4, "evs_diff": 0.1, "elo_diff": 100.0, "home_b2b": 0, "away_b2b": 1}
 
-# Så mye kan prognosen i loggen avvike fra det modellen sier nå (Elo er avrundet
-# i loggen). Over dette er regnestykket ikke det som ga prosenten.
+# Så mye kan prognosen i loggen avvike fra det modellen sier nå (bet-loggen har
+# tre desimaler). Over dette er regnestykket ikke det som ga prosenten.
 STEPS_TOLERANCE = 0.002
+
+
+def _shot_points(rating: float) -> float:
+    """
+    Skuddratingen som prosentpoeng av skuddene. Ratingen er (egne − motstanderens)
+    / alle, så et lag på 0,10 tar 55 % av skuddene mot et vanlig lag.
+    """
+    return 50.0 * rating
 
 
 def prediction_steps(features: Dict[str, float]) -> Dict[str, float]:
     """
     Regnestykket bak en prosent, sett fra hjemmelaget: sjansen mellom to like
-    lag (bare hjemmebane), så med Elo, så med back-to-back.
+    lag (bare hjemmebane), så med målratingen, så med skuddandelen, så med
+    back-to-back. `goals_diff` er mål per kamp og `shots_diff` prosentpoeng av
+    skuddene ved like mange på isen, begge hjemme minus borte.
     """
-    even, elo, rest = (
+    rested = {"home_b2b": 0, "away_b2b": 0}
+    home, goals, shots, rest = (
         p["prob_ml_home"]
         for p in predict_rows(pd.DataFrame([
-            {**features, "elo_diff": 0.0, "home_b2b": 0, "away_b2b": 0},
-            {**features, "home_b2b": 0, "away_b2b": 0},
+            {**features, **rested, "ne_diff": 0.0, "evs_diff": 0.0},
+            {**features, **rested, "evs_diff": 0.0},
+            {**features, **rested},
             features,
         ]))
     )
     return {
-        "elo_diff": round(float(features["elo_diff"]), 1),
+        "goals_diff": round(float(features["ne_diff"]), 2),
+        "shots_diff": round(_shot_points(float(features["evs_diff"])), 1),
         "home_b2b": int(features["home_b2b"]),
         "away_b2b": int(features["away_b2b"]),
-        "home": round(even, 4),
-        "elo": round(elo, 4),
+        "home": round(home, 4),
+        "goals": round(goals, 4),
+        "shots": round(shots, 4),
         "rest": round(rest, 4),
     }
 
 
+def elo_steps(features: Dict[str, float]) -> Optional[Dict[str, float]]:
+    """M1s regnestykke: hjemmebane, så Elo, så back-to-back. None når M1 ikke har svar."""
+    rested = {"home_b2b": 0, "away_b2b": 0}
+    home, elo, rest = _m1_rows(pd.DataFrame([
+        {**features, **rested, "elo_diff": 0.0},
+        {**features, **rested},
+        features,
+    ]))
+    if home is None or elo is None or rest is None:
+        return None
+    return {
+        "elo_diff": round(float(features["elo_diff"]), 1),
+        "home_b2b": int(features["home_b2b"]),
+        "away_b2b": int(features["away_b2b"]),
+        "home": home,
+        "elo": elo,
+        "rest": rest,
+    }
+
+
+def _end_on(steps: Optional[Dict[str, float]], p: Optional[float], before: str) -> Optional[Dict[str, float]]:
+    """
+    Regnestykket, justert så det ender på nøyaktig den prosenten sida viser.
+    `None` når det gir noe annet enn loggen. `before` er steget før back-to-back.
+    """
+    if steps is None or p is None or abs(steps["rest"] - p) > STEPS_TOLERANCE:
+        return None
+    if not (steps["home_b2b"] or steps["away_b2b"]):
+        steps[before] = p
+    steps["rest"] = p
+    return steps
+
+
 def attach_steps(upcoming: List[Dict[str, Any]]) -> None:
     """
-    Legger `steps` på kommende kamper. `None` når regnestykket ikke gir
-    prosenten i loggen, f.eks. fordi prognosen er fra før en ny Elo.
+    Legger `steps` (modellen i bruk) og `steps_m1` på kommende kamper. `None` når
+    regnestykket ikke gir prosenten i loggen, f.eks. fordi prognosen er fra før
+    nye ratinger.
     """
     for row in upcoming:
-        row["steps"] = None
+        row["steps"] = row["steps_m1"] = None
         try:
             features = build_live_features(
                 to_canonical(row["away"]), to_canonical(row["home"]), game_date=row["date"]
             ).iloc[0].to_dict()
-            steps = prediction_steps(features)
+            row["steps"] = _end_on(prediction_steps(features), row["p_ml_home"], "shots")
+            row["steps_m1"] = _end_on(elo_steps(features), row.get("p_ml_home_m1"), "elo")
         except Exception as exc:  # pynt på /modellen, skal ikke velte forsiden
             print(f"  [WARN] regnestykket for {row['home']}-{row['away']}: {type(exc).__name__}: {exc}")
-            continue
-        if abs(steps["rest"] - row["p_ml_home"]) > STEPS_TOLERANCE:
-            continue
-        # Regnestykket skal ende på nøyaktig den prosenten forsiden viser.
-        if not (steps["home_b2b"] or steps["away_b2b"]):
-            steps["elo"] = row["p_ml_home"]
-        steps["rest"] = row["p_ml_home"]
-        row["steps"] = steps
 
 
 def example_steps() -> Optional[Dict[str, float]]:
@@ -302,6 +368,33 @@ def example_steps() -> Optional[Dict[str, float]]:
     except Exception as exc:
         print(f"  [WARN] eksempelet til regnestykket: {type(exc).__name__}: {exc}")
         return None
+
+
+# Dager tilbake i kampprogrammet, for å se om ratingene henger etter.
+RATINGS_LOOKBACK_DAYS = 10
+GAME_TYPES = (2, 3)  # grunnserie og sluttspill: det som teller i ratingene
+
+
+def build_ratings(final_days: List[str], now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """
+    Ratingene bak A7, med visningsforkortelser, og hvor langt de er bak kampene
+    som skulle vært med. `None` når fila ikke kan leses.
+    """
+    try:
+        state = a7.load_state()
+    except Exception as exc:
+        print(f"  [WARN] ratingene bak A7: {type(exc).__name__}: {exc}")
+        return None
+    ratings = a7.Ratings.from_dict(state["current"])
+    season = season_id((now or datetime.now(timezone.utc)).date())
+    teams = {
+        abbr: {
+            "goals": round(ratings.value("ne", a7.franchise(abbr), season), 2),
+            "shots": round(_shot_points(ratings.value("evs", a7.franchise(abbr), season)), 1),
+        }
+        for abbr in sorted(CURRENT_TEAMS)
+    }
+    return {**a7.age(state, final_days), "teams": teams}
 
 
 def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -327,13 +420,18 @@ def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict
     try:
         today = now.date()
         schedule = predictions_log.fetch_schedule(
-            today - timedelta(days=1), today + timedelta(days=predictions_log.SCHEDULE_DAYS_AHEAD)
+            today - timedelta(days=RATINGS_LOOKBACK_DAYS),
+            today + timedelta(days=predictions_log.SCHEDULE_DAYS_AHEAD),
+            game_types=GAME_TYPES,
         )
     except Exception as exc:
         print(f"  [WARN] kampprogrammet utilgjengelig: {exc}")
         schedule = []
+    yesterday = (now.date() - timedelta(days=1)).isoformat()
     for game in schedule:
-        if game["final"] or game["cancelled"]:
+        if game["final"] or game["cancelled"] or game["date"] < yesterday:
+            continue
+        if game["game_type"] != predictions_log.REGULAR_SEASON:
             continue
         day = next_days.setdefault(
             game["date"], {"date": game["date"], "games": 0, "first": game["start_time"], "last": game["start_time"]}
@@ -350,6 +448,11 @@ def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict
         "rows": [_prediction_row(r) for r in finished],
         "upcoming": coming,
         "example": example_steps(),
+        "example_m1": elo_steps(dict(EXAMPLE_FEATURES)),
+        "model": predictions_log.MODEL,
+        "ratings": build_ratings(
+            [r["date"] for r in finished] + [g["date"] for g in schedule if g["final"]], now
+        ),
         "next_days": sorted(next_days.values(), key=lambda d: d["date"]),
     }
 

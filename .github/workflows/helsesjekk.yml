@@ -1,0 +1,50 @@
+name: Helsesjekk
+
+# Ser etter at dagsjobben har gått, at alle kampene det neste døgnet har en
+# prognose, at tallene er fornuftige og at sida viser det samme som main. Egen
+# jobb, fordi dagsjobben ikke kan si fra når den selv ikke går (1. desember gikk
+# den ikke). Leser bare: rød jobb og et sammendrag, ingenting annet.
+#
+# To ganger i døgnet, utenom hel time. GitHub starter jobbene timer for sent, så
+# tidspunktene er bare omtrentlige: den første fanger en dagsjobb som feilet, den
+# andre en som ikke kom, før kampene om natta. Grensene står i helsesjekk.py.
+
+on:
+  schedule:
+    - cron: "17 13 * * *"
+    - cron: "17 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read  # gh run list
+
+jobs:
+  sjekk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: List daily runs
+        # Svarer ikke GitHub, blir fila tom, og sjekken sier fra.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --workflow daily-bet-update.yml --branch main --limit 20 \
+            --json status,conclusion,createdAt,displayTitle,url > "$RUNNER_TEMP/runs.json"
+
+      # Bare stdlib, så det er ingenting å installere.
+      - name: Check
+        working-directory: NHL
+        run: python helsesjekk.py --runs "$RUNNER_TEMP/runs.json"

@@ -283,6 +283,11 @@ export function dagMåned(iso: string | null | undefined): string {
     return `${p.d}. ${MND_LANG[p.m - 1]}`;
 }
 
+/** Dagen før en dato: `dagFør('2026-12-01')` → `2026-11-30`. */
+export function dagFør(dato: string): string {
+    return new Date(Date.parse(`${dato}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
  * Når kampene spilles, norsk tid, ut fra den siste starten:
  * `kveldEtikett('2026-12-03T02:30:00Z')` → `natt til 3. desember`,

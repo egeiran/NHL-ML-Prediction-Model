@@ -17,14 +17,18 @@ export function Oppdatert() {
     );
 }
 
-/** Sier fra øverst når den daglige kjøringen har uteblitt. */
+/** Sier fra øverst når den daglige kjøringen har uteblitt, eller når ratingene henger etter. */
 export function Foreldet() {
     const { data } = useData('prognoser');
     const [nå] = useState(() => Date.now());
-    if (!data || !erForeldet(data.updated_at, nå)) return null;
+    if (!data) return null;
+    const gammel = erForeldet(data.updated_at, nå);
+    if (!gammel && !data.ratings?.stale) return null;
     return (
         <p role="status" className={`kant ${styles.foreldet}`}>
-            Tallene er fra {dagMåned(data.updated_at)}. De er ikke oppdatert siden.
+            {gammel
+                ? `Tallene er fra ${dagMåned(data.updated_at)}. De er ikke oppdatert siden.`
+                : `Prognosene bygger på kamper til og med ${dagMåned(data.ratings?.through)}. Nyere kamper er ikke med ennå.`}
         </p>
     );
 }

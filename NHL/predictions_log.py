@@ -15,7 +15,11 @@ Regler:
     nytt hver kjøring, fra to døgn før, så en forsinket daglig jobb ikke gir
     kamper uten prognose. Etter kampstart endres den aldri.
   - Ligger kampen i en bet-logg, brukes sannsynlighetene derfra, så en kamp har
-    ett sett tall.
+    ett sett tall. Det gjelder bare rader fra modellen som er i bruk: et spill
+    lagt inn av modellen før et bytte, gir ikke prognosen etter byttet.
+  - Kolonnen `model` sier hvem som regnet prognosen. Den er tom på rader fra før
+    A7. M1 regnes ved siden av (kolonnene `*_m1`) i samme kjøring, men styrer
+    ingenting.
   - Kamper uten låst prognose etterfylles ikke. De føres med source "missing",
     slik at dekningen («433 av 444 kamper») kan vises.
   - Oddsen kan fylles inn fram til kampstart når den manglet. Prognosen røres
@@ -45,7 +49,11 @@ LOG_PATH = BASE_DIR / "data" / "predictions.csv"
 # Når loggen sist ble ført. Eksporten går også når loggen feilet, så
 # generated_at i site-dataen sier ikke om prognosene er ferske.
 RUN_PATH = BASE_DIR / "data" / "predictions_run.json"
-MODEL_PATH = BASE_DIR / "models" / "nhl_model.pkl"
+
+# Modellen som er i bruk (utils/frozen_model.PRODUCTION).
+MODEL = "A7"
+# Byttet før modellkolonnen kom: Random Forest fram til datoen, M1 fra og med.
+M1_FROM = "2026-10-18"
 
 LOCK_HORIZON_HOURS = 48.0
 REGULAR_SEASON = 2
@@ -62,8 +70,13 @@ FIELDS = [
     "odds_home", "odds_draw", "odds_away",
     "locked_at", "source",
     "status", "home_goals", "away_goals", "decided_in", "winner",
+    "model", "p_home_m1", "p_draw_m1", "p_away_m1", "p_ml_home_m1",
 ]
-FLOATS = {"p_home", "p_draw", "p_away", "p_ml_home", "odds_home", "odds_draw", "odds_away"}
+M1_FIELDS = ("p_home_m1", "p_draw_m1", "p_away_m1", "p_ml_home_m1")
+FLOATS = {
+    "p_home", "p_draw", "p_away", "p_ml_home", "odds_home", "odds_draw", "odds_away",
+    "p_home_m1", "p_draw_m1", "p_away_m1", "p_ml_home_m1",
+}
 INTS = {"home_b2b", "away_b2b", "home_goals", "away_goals"}
 
 Row = Dict[str, Any]
@@ -138,6 +151,30 @@ def has_prediction(row: Row) -> bool:
     return row.get("p_ml_home") is not None
 
 
+def _model_on(day: str) -> str:
+    """Modellen i bruk på rader fra før modellkolonnen kom."""
+    return "M1" if str(day)[:10] >= M1_FROM else "RF"
+
+
+def model_of(row: Row) -> Optional[str]:
+    """Modellen som regnet prognosen: "A7", "M1", "RF" eller None uten prognose."""
+    if not has_prediction(row):
+        return None
+    return row.get("model") or _model_on(row["date"])
+
+
+def entry_model(entry: Row) -> str:
+    """Modellen bak en bet-rad."""
+    return entry.get("model") or _model_on(entry.get("created_at") or entry.get("date") or "")
+
+
+def prob_by(row: Row, model: str) -> Optional[float]:
+    """`model` sin sjanse for at hjemmelaget vinner inkl. overtid, eller None."""
+    if model_of(row) == model:
+        return row["p_ml_home"]
+    return row.get("p_ml_home_m1") if model == "M1" else None
+
+
 def pick(row: Row) -> Optional[str]:
     """Laget modellen tror vinner inkludert overtid: "home", "away" eller None."""
     p = row.get("p_ml_home")
@@ -163,10 +200,12 @@ def market_pick(row: Row) -> Optional[str]:
 # --- kampprogram --------------------------------------------------------------
 
 def fetch_schedule(first: date, last: date,
-                   get_json: Optional[Callable[[str], Dict[str, Any]]] = None) -> List[Row]:
+                   get_json: Optional[Callable[[str], Dict[str, Any]]] = None,
+                   game_types: Sequence[int] = (REGULAR_SEASON,)) -> List[Row]:
     """
-    Grunnseriekampene i tidsrommet. NHLs `schedule/{dato}` svarer med en uke om
-    gangen, så hele sesongen er rundt 30 kall og den daglige kjøringen tre.
+    Grunnseriekampene i tidsrommet (eller andre kamptyper). NHLs
+    `schedule/{dato}` svarer med en uke om gangen, så hele sesongen er rundt 30
+    kall og den daglige kjøringen tre.
     """
     if get_json is None:
         from live.nhl_api import BASE, get_json as _get_json
@@ -181,7 +220,7 @@ def fetch_schedule(first: date, last: date,
         days = payload.get("gameWeek") or []
         for day in days:
             for raw in day.get("games") or []:
-                game = _schedule_row(raw, day.get("date") or "")
+                game = _schedule_row(raw, day.get("date") or "", game_types)
                 if game and first <= (_day(game["date"]) or first) <= last:
                     games[game["game_id"]] = game
         following = _day(payload.get("nextStartDate") or "")
@@ -191,8 +230,9 @@ def fetch_schedule(first: date, last: date,
     return sorted(games.values(), key=lambda g: (g["start_time"], g["game_id"]))
 
 
-def _schedule_row(raw: Dict[str, Any], day: str) -> Optional[Row]:
-    if raw.get("gameType") != REGULAR_SEASON or not raw.get("id"):
+def _schedule_row(raw: Dict[str, Any], day: str,
+                  game_types: Sequence[int] = (REGULAR_SEASON,)) -> Optional[Row]:
+    if raw.get("gameType") not in game_types or not raw.get("id"):
         return None
     home, away = raw.get("homeTeam") or {}, raw.get("awayTeam") or {}
     if not home.get("abbrev") or not away.get("abbrev"):
@@ -207,6 +247,7 @@ def _schedule_row(raw: Dict[str, Any], day: str) -> Optional[Row]:
     )
     return {
         "game_id": str(raw["id"]),
+        "game_type": raw["gameType"],
         "date": str(raw.get("gameDate") or day)[:10],
         "start_time": str(raw.get("startTimeUTC") or ""),
         "home_abbr": to_display(home["abbrev"]),
@@ -324,26 +365,39 @@ def _ledger_probs(entry: Row):
     return probs if all(p > 0 for p in probs) else None
 
 
-def lock_from_ledger(row: Row, entry: Optional[Row], model_meta: Optional[Dict[str, Any]]) -> bool:
+def lock_from_ledger(row: Row, entry: Optional[Row], model_meta: Optional[Dict[str, Any]],
+                     model: str = MODEL) -> bool:
     """
     Henter prognosen fra en bet-rad. Raden må være skrevet før kampstart –
-    ellers er den ikke en prognose.
+    ellers er den ikke en prognose – og av `model`.
     """
     probs = _ledger_probs(entry) if entry else None
     created, start = _parse((entry or {}).get("created_at")), _parse(row["start_time"])
     if probs is None or created is None or start is None or created >= start:
         return False
-    _set_probs(row, probs, model_meta)
+    if entry_model(entry) != model:
+        return False
+    _set_probs(row, probs, model_meta, model)
     for side in ("home", "draw", "away"):
         row[f"odds_{side}"] = entry.get(f"odds_{side}")
     row["locked_at"], row["source"] = _utc(created), "bet_log"
     return True
 
 
-def _set_probs(row: Row, probs: Sequence[float], model_meta: Optional[Dict[str, Any]]) -> None:
+def _set_probs(row: Row, probs: Sequence[float], model_meta: Optional[Dict[str, Any]],
+               model: str = MODEL) -> None:
+    _fill_probs(row, probs, model_meta, "")
+    row["model"] = model
+
+
+def _fill_probs(row: Row, probs: Sequence[float], model_meta: Optional[Dict[str, Any]], suffix: str) -> None:
     home, draw, away = probs
-    row["p_home"], row["p_draw"], row["p_away"] = home, draw, away
-    row["p_ml_home"] = ml_from_three_way(home, draw, away, ot_home_share(home, away, model_meta))[0]
+    row[f"p_home{suffix}"], row[f"p_draw{suffix}"], row[f"p_away{suffix}"] = home, draw, away
+    row[f"p_ml_home{suffix}"] = ml_from_three_way(home, draw, away, ot_home_share(home, away, model_meta))[0]
+
+
+def _numbers(row: Row) -> tuple:
+    return row["model"], row["p_home"], row["p_draw"], row["p_away"]
 
 
 def update(
@@ -355,18 +409,23 @@ def update(
     model_meta: Optional[Dict[str, Any]] = None,
     back_to_back: Optional[Callable[[Row], Optional[Sequence[int]]]] = None,
     horizon_hours: float = LOCK_HORIZON_HOURS,
+    predict_m1: Optional[Callable[[Row], Optional[Sequence[float]]]] = None,
+    m1_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, int]:
     """
     Én kjøring: før prognosene for kamper som starter innen horisonten, før opp
     ferdige kamper uten prognose, og avregn. `predict` gir (hjemme, OT/SO, borte)
-    for en kamp, eller None.
+    for en kamp, eller None. `predict_m1` er det samme fra M1.
 
     En kamp som er i gang, og har en prognose, røres ikke, med ett unntak: en
-    bet-rad skrevet før start går foran en «live»-prognose. `locked` teller
+    bet-rad fra samme modell, skrevet før start, går foran en «live»-prognose.
+    En bet-rad fra en tidligere modell brukes bare når kampen ellers ville stått
+    uten prognose, og da er det den modellen som står på raden. `locked` teller
     kampene som fikk prognosen sin ført eller fornyet, `live` de av dem som
     modellen regnet nå.
     """
-    counts = {"settled": 0, "locked": 0, "live": 0, "missing": 0, "failed": 0}
+    counts = {"settled": 0, "locked": 0, "live": 0, "missing": 0, "failed": 0, "m1_failed": 0}
+    metas = {MODEL: model_meta, "M1": m1_meta}
     by_id = {r["game_id"]: r for r in rows}
     index = _ledger_index(ledger)
     limit = now + timedelta(hours=horizon_hours)
@@ -379,16 +438,18 @@ def update(
         if start is None or game["cancelled"]:
             continue
         upcoming = not game["final"] and start > now and not (row and _begun(row, now))
+        entry = _ledger_match(index, game)
         if row is not None and not upcoming and (has_prediction(row) or row["source"] == "missing"):
             # Feilet loggen i kjøringen som la inn spillet, står det en annen
             # prognose her enn spillet bygger på. Bet-raden er også fra før start.
             if row["source"] == "live":
-                lock_from_ledger(row, _ledger_match(index, game), model_meta)
+                lock_from_ledger(row, entry, metas.get(model_of(row)), model_of(row))
             continue
         if upcoming and start > limit:
             continue
         candidate = row or _new_row(game)
-        locked = lock_from_ledger(candidate, _ledger_match(index, game), model_meta)
+        before = _numbers(candidate)
+        locked = lock_from_ledger(candidate, entry, model_meta)
         if not locked and predict is not None and upcoming:
             try:
                 probs = predict(game)
@@ -401,8 +462,23 @@ def update(
                 candidate["locked_at"], candidate["source"] = _utc(now), "live"
                 counts["live"] += 1
                 locked = True
+        if not locked and entry is not None and not has_prediction(candidate):
+            other = entry_model(entry)
+            locked = lock_from_ledger(candidate, entry, metas.get(other), other)
         if locked:
             counts["locked"] += 1
+            # M1 følger tallene den står ved siden av: nye tall, ny M1. Feiler den,
+            # skal ikke en gammel M1 bli stående ved siden av en ny A7.
+            if (upcoming and candidate["model"] == MODEL
+                    and (candidate["p_ml_home_m1"] is None or _numbers(candidate) != before)):
+                candidate.update({k: None for k in M1_FIELDS})
+                if predict_m1 is not None:
+                    try:
+                        _fill_probs(candidate, predict_m1(game), m1_meta, "_m1")
+                    except Exception as exc:  # M1 er til sammenligning, skal ikke velte prognosen
+                        print(f"  [WARN] M1 for {game['home_abbr']}-{game['away_abbr']}: {type(exc).__name__}: {exc}")
+                        candidate.update({k: None for k in M1_FIELDS})
+                        counts["m1_failed"] += 1
             if upcoming and back_to_back is not None:
                 try:
                     flags = back_to_back(game)
@@ -471,22 +547,17 @@ def schedule_window(rows: Sequence[Row], now: datetime) -> tuple:
         today + timedelta(days=SCHEDULE_DAYS_AHEAD)
 
 
-def _model():
-    from utils.model_utils import load_model, model_metadata
-
-    model = load_model(str(MODEL_PATH))
-    return model, model_metadata(model)
-
-
-def _predictor(model) -> Callable[[Row], Sequence[float]]:
+def _predictor(model, cache: Dict[str, Any]) -> Callable[[Row], Sequence[float]]:
+    """`cache` deles av modellene, så de regnes på den samme raden."""
     from live.live_feature_builder import build_live_features
     from utils.value_utils import adjust_three_way_probs
 
     def predict(game: Row) -> Sequence[float]:
-        features = build_live_features(
-            to_canonical(game["away_abbr"]), to_canonical(game["home_abbr"]), game_date=game["date"]
-        )
-        by_class = dict(zip(model.classes_, model.predict_proba(features)[0]))
+        if game["game_id"] not in cache:
+            cache[game["game_id"]] = build_live_features(
+                to_canonical(game["away_abbr"]), to_canonical(game["home_abbr"]), game_date=game["date"]
+            )
+        by_class = dict(zip(model.classes_, model.predict_proba(cache[game["game_id"]])[0]))
         return adjust_three_way_probs(*(float(by_class.get(c, 0.0)) for c in (0, 1, 2)))
 
     return predict
@@ -511,6 +582,18 @@ def _nt_games() -> List[Row]:
         return []
 
 
+def _m1(features: Dict[str, Any]) -> Dict[str, Any]:
+    """M1 til `update`, eller ingenting når fila mangler eller er ødelagt. Loggen går uansett."""
+    from utils.frozen_model import load_model, model_metadata
+
+    try:
+        m1 = load_model("M1")
+        return {"predict_m1": _predictor(m1, features), "m1_meta": model_metadata(m1)}
+    except Exception as exc:
+        print(f"::warning::M1 kan ikke lastes, prognosene føres uten: {type(exc).__name__}: {exc}")
+        return {}
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Oppdaterer prognoseloggen")
     parser.add_argument("--odds-only", action="store_true",
@@ -527,14 +610,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     import bet_tracker as bt
+    from utils.frozen_model import load_model, model_metadata
 
-    model, meta = _model()
+    model, features = load_model(MODEL), {}
     first, last = schedule_window(rows, now)
     schedule = fetch_schedule(first, last)
     counts = update(
         rows, schedule, now,
         ledger=bt.load_history() + bt.load_shadow(),
-        predict=_predictor(model), model_meta=meta, back_to_back=_back_to_back,
+        predict=_predictor(model, features), model_meta=model_metadata(model), back_to_back=_back_to_back,
+        **_m1(features),
     )
     filled = fill_odds(rows, _nt_games(), now, refresh=True)
     save(rows)
@@ -543,6 +628,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"Prognoseloggen: {counts['locked']} prognoser ført, {counts['settled']} avregnet, "
         f"{counts['missing']} ferdige uten prognose, odds fylt inn på {filled}"
     )
+    if counts["m1_failed"]:
+        print(f"::warning::M1 mangler på {counts['m1_failed']} kamper. A7 er ikke berørt.")
     return 1 if counts["failed"] and not counts["live"] else 0
 
 

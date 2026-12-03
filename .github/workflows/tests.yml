@@ -48,6 +48,14 @@ jobs:
         working-directory: NHL
         run: python test_predictions.py
 
+      - name: Run A7 tests
+        working-directory: NHL
+        run: python test_a7.py
+
+      - name: Run health check tests
+        working-directory: NHL
+        run: python test_helsesjekk.py
+
       - name: Run market/strategy tests
         working-directory: NHL
         run: python test_market.py

@@ -88,24 +88,28 @@ def sharp_snapshot(nt_events: List[Dict[str, Any]], now: datetime, job: str,
 
 
 def _model_rows() -> Dict[str, Dict[str, Any]]:
-    """Elo-modellens 3-veis-sannsynligheter per kamp, fra bet-loggene dagens kjøring skrev."""
+    """Modellens 3-veis-sannsynligheter per kamp, fra bet-loggene dagens kjøring skrev."""
     import bet_tracker as bt
+    import predictions_log
 
     out: Dict[str, Dict[str, Any]] = {}
     for row in bt.load_history() + bt.load_shadow():
         for key in bt._event_keys(row):
-            out[key] = row
+            out[key] = {**row, "model": predictions_log.entry_model(row)}
     return out
 
 
-def _model_meta() -> Dict[str, Any]:
-    try:
-        from utils.model_utils import load_model, model_metadata
+def _model_meta() -> Dict[str, Dict[str, Any]]:
+    """Metadataene (q for overtid) per modell. Raden sier hvilken som regnet den."""
+    from utils.frozen_model import MODEL_FILES, load_model, model_metadata
 
-        return model_metadata(load_model(str(strategy_ml.BASE_DIR / "models" / "nhl_model.pkl")))
-    except Exception as exc:
-        print(f"  [WARN] modellmetadata utilgjengelig ({type(exc).__name__}); q = basisrate")
-        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for code in MODEL_FILES:
+        try:
+            out[code] = model_metadata(load_model(code))
+        except Exception as exc:
+            print(f"  [WARN] metadata for {code} utilgjengelig ({type(exc).__name__}); q = basisrate")
+    return out
 
 
 def _gate(row: Dict[str, Any]) -> Optional[str]:

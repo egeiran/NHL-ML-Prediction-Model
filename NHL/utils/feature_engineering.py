@@ -5,10 +5,17 @@ from utils.elo import ELO_FEATURE_COLUMNS
 
 DEFAULT_WINDOWS: Sequence[int] = (5, 20)
 
-# Featurene produksjonsmodellen bruker. Elo-differansen bærer nesten alt: på
-# kronologisk test (2017–2020) ga form-featurene og lag-id-ene ingen bedring
-# utover den, mens back-to-back ga litt. Se evaluate_elo.py.
+# Featurene M1 bruker (produksjon fra 18. oktober 2026 til A7). På kronologisk
+# test (2017–2020) ga form-featurene og lag-id-ene ingen bedring utover
+# Elo-differansen, mens back-to-back ga litt. Se evaluate_elo.py.
 MODEL_FEATURE_COLUMNS: List[str] = ["elo_diff", "home_b2b", "away_b2b"]
+
+# Featurene A7 bruker, produksjonsmodellen: forskjellen i målrating (mål per
+# kamp) og i skuddrating, og back-to-back. Se utils/a7.py.
+A7_FEATURE_COLUMNS: List[str] = ["ne_diff", "evs_diff", "home_b2b", "away_b2b"]
+
+# En rad fra live_feature_builder: begge modellene regnes på den samme.
+LIVE_FEATURE_COLUMNS: List[str] = ["ne_diff", "evs_diff", "elo_diff", "home_b2b", "away_b2b"]
 
 
 def build_team_long_df(games: pd.DataFrame) -> pd.DataFrame:
@@ -138,7 +145,7 @@ def _rename_form_cols(df: pd.DataFrame, prefix: str, windows: Sequence[int]):
 
 
 def get_feature_columns() -> List[str]:
-    """Feature-kolonneorden delt mellom trening og prediksjon."""
+    """M1s kolonner, delt mellom trening og evaluering."""
     return list(MODEL_FEATURE_COLUMNS)
 
 

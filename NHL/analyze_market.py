@@ -9,8 +9,8 @@ Kun stdlib, så den kjører lokalt uten pandas og i CI uten pip install.
 
 Seksjoner:
   A. Bet-loggene (bet_history ∪ bet_shadow), kamper med full 3-veis NT-odds:
-     margin, log loss marked/modell/basisrater (før/etter modellbyttet
-     18.10.2026), parret bootstrap, geometrisk blanding, linjebevegelse,
+     margin, log loss marked/modell/basisrater (per modell: Random Forest til
+     18.10.2026, så M1, så A7), parret bootstrap, geometrisk blanding, linjebevegelse,
      ROI per oddsbøtte og kalibrering.
   B. Snapshot-loggen (data/odds/): margin per NT-marked, NT-ML mot Pinnacle,
      linjebevegelse morgen → kveld, og tidspunkt-analysen som avgjør om den
@@ -45,7 +45,7 @@ from utils.devig import devig  # noqa: E402
 
 DATA_DIR = BASE_DIR / "data"
 DEFAULT_OUT = BASE_DIR.parent / "docs" / "market_analysis.md"
-# Første daglige kjøring med logistisk regresjon (commit 6179fab, 17.10.2026).
+# Første daglige kjøring med M1 (commit 6179fab, 17.10.2026). A7 står i modellkolonnen.
 MODEL_SWITCH = "2026-10-18"
 OUTCOMES = ("home", "draw", "away")
 MODEL_COLS = {"home": "model_home_win", "draw": "model_draw", "away": "model_away_win"}
@@ -140,7 +140,7 @@ def ledger_games() -> List[Dict[str, Any]]:
         close = {k: _f(r.get(f"close_odds_{k}")) for k in OUTCOMES}
         out.append({
             "key": r["event_id"], "y": y, "odds": odds, "created": r.get("created_at") or "",
-            "start": r.get("start_time") or "", "overround": total_inv,
+            "start": r.get("start_time") or "", "overround": total_inv, "by": r.get("model") or "",
             "market": {k: inv[k] / total_inv for k in OUTCOMES},
             "model": {k: model[k] / model_total for k in OUTCOMES},
             "close": close if all(close.values()) else None,
@@ -172,7 +172,8 @@ def section_ledgers(games: List[Dict[str, Any]], base: Dict[str, float]) -> List
     splits = [
         ("Alle", games),
         (f"Før {MODEL_SWITCH} (Random Forest)", [g for g in games if g["created"][:10] < MODEL_SWITCH]),
-        (f"Fra {MODEL_SWITCH} (logistisk, dagens)", [g for g in games if g["created"][:10] >= MODEL_SWITCH]),
+        (f"Fra {MODEL_SWITCH} (M1)", [g for g in games if g["created"][:10] >= MODEL_SWITCH and g["by"] != "A7"]),
+        ("A7, modellen i bruk", [g for g in games if g["by"] == "A7"]),
     ]
     for label, subset in splits:
         if len(subset) < MIN_N:

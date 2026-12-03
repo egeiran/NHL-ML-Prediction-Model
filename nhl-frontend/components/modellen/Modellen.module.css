@@ -34,6 +34,9 @@
 
 .kampvalg {
   padding-bottom: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
 }
 
 .kalibrering {
@@ -60,6 +63,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: 40px 96px;
+}
+
+.modeller {
+  border-top: 1px solid var(--skille);
+  padding-top: 96px;
+  padding-bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.modeller ul {
+  border-bottom: 1px solid var(--skille);
+}
+
+.modeller p {
+  max-width: 720px;
 }
 
 .inndata p {

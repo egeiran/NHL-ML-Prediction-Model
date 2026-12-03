@@ -1,37 +1,56 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Hero } from '@/components/ui/Hero';
 import { Valgrad } from '@/components/ui/Valgrad';
 import { kveldEtikett } from '@/lib/format';
-import { favoritt, nesteKveld, regnestykke, sikreste, type Steg } from '@/lib/prognoser';
+import { favoritt, nesteKveld, regnestykke, settFra, sikreste, type Aktiv, type Steg } from '@/lib/prognoser';
 import { lagNavn } from '@/lib/teams';
 import type { PrognoseData } from '@/types';
 import styles from './Modellen.module.css';
 
 /** Regnestykket bak en av kveldens prognoser, eller et eksempel når ingen er klare. */
-export function Topp({ prognoser }: { prognoser: PrognoseData }) {
+export function Topp({
+    prognoser,
+    modell,
+    velger,
+}: {
+    prognoser: PrognoseData;
+    modell: Aktiv;
+    /** Valget mellom modellene. Tomt før det er to å velge mellom. */
+    velger: ReactNode;
+}) {
     const [nå] = useState(() => Date.now());
     const [valgt, setValgt] = useState<string | null>(null);
     const kveld = nesteKveld(prognoser.upcoming, prognoser.next_days, nå);
-    const kamper = kveld.kamper.filter((k) => k.steps);
-    const kamp = kamper.find((k) => k.game_id === valgt) ?? sikreste(kamper);
+    const kamper = kveld.kamper.flatMap((k) => {
+        const sett = settFra(k, modell);
+        return sett?.steps ? [sett] : [];
+    });
+    // Samme kamp når modellen byttes.
+    const først = sikreste(kveld.kamper)?.game_id;
+    const kamp =
+        kamper.find((k) => k.game_id === valgt) ?? kamper.find((k) => k.game_id === først) ?? sikreste(kamper);
 
     if (!kamp?.steps) {
-        const steg = prognoser.example
-            ? regnestykke(prognoser.example, 'home', { home: 'Hjemmelaget', away: 'Bortelaget' })
+        const eksempel = modell === 'M1' && prognoser.model ? prognoser.example_m1 : prognoser.example;
+        const steg = eksempel
+            ? regnestykke(eksempel, 'home', { home: 'Hjemmelaget', away: 'Bortelaget' })
             : null;
         return (
-            <Hero
-                tittel="Slik regner den"
-                stort={steg ? `${steg[steg.length - 1].nivå} %` : null}
-                tekst={
-                    steg
-                        ? 'Et eksempel: Et lag på hjemmebane møter et svakere lag som spilte i går.'
-                        : 'Modellen starter på 50 % og flytter seg for hver ting den vet.'
-                }
-                høyre={steg ? <Linje steg={steg} /> : null}
-            />
+            <>
+                <Hero
+                    tittel="Slik regner den"
+                    stort={steg ? `${steg[steg.length - 1].nivå} %` : null}
+                    tekst={
+                        steg
+                            ? 'Et eksempel: Et lag på hjemmebane møter et svakere lag som spilte i går.'
+                            : 'Modellen starter på 50 % og flytter seg for hver ting den vet.'
+                    }
+                    høyre={steg ? <Linje steg={steg} /> : null}
+                />
+                {velger ? <div className={`kant ${styles.kampvalg}`}>{velger}</div> : null}
+            </>
         );
     }
 
@@ -46,16 +65,17 @@ export function Topp({ prognoser }: { prognoser: PrognoseData }) {
                 )}. Modellen starter på 50 og flytter seg for hver ting den vet.`}
                 høyre={<Linje steg={regnestykke(kamp.steps, kamp.pick, kamp)} />}
             />
-            {kamper.length > 1 ? (
-                <div className={`kant ${styles.kampvalg}`}>
+            <div className={`kant ${styles.kampvalg}`}>
+                {velger}
+                {kamper.length > 1 ? (
                     <Valgrad
                         etikett="Velg kamp"
                         aktiv={kamp.game_id}
                         velg={setValgt}
                         valg={kamper.map((k) => ({ verdi: k.game_id, navn: `${k.home}–${k.away}` }))}
                     />
-                </div>
-            ) : null}
+                ) : null}
+            </div>
         </>
     );
 }
@@ -87,7 +107,8 @@ function Linje({ steg }: { steg: readonly Steg[] }) {
             <path d={sti} />
             {steg.map((s, i) => {
                 // På mobil er skriften større, så teksten står på den siden det er plass.
-                const snu = x(s.nivå) > 300;
+                const bredde = 34 + 17 * s.navn.length;
+                const snu = x(s.nivå) + bredde > 720 && x(s.nivå) > 360;
                 return (
                     <g key={i}>
                         <circle cx={x(s.nivå)} cy={y(i)} r={i === siste ? 14 : 9} />

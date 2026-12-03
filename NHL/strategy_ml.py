@@ -5,7 +5,7 @@ Pinnacles margin-frie pris.
 Hvorfor dette markedet og denne referansen (se PROBLEMS.md og
 docs/market_analysis.md):
   - HUB (1X2) har ~12 % margin hos NT, vinner inkl. OT ~7 %.
-  - Elo-modellen er på nivå med NT-markedet, ikke bedre. Den kan ikke finne
+  - Modellen er på nivå med NT-markedet, ikke bedre. Den kan ikke finne
     12 % – og knapt 7 % – edge alene.
   - Pinnacle har ~2–3 % margin og er markedets beste anslag. Når NT-oddsen
     ligger over Pinnacles margin-frie pris, er det et spill med positiv
@@ -20,7 +20,8 @@ Regelen (låst per kamp ved første daglige kjøring der kampen starter innen
      er det nesten alltid feil kamp eller byttede lag: ikke spill.
   4. EV = p_fair · NT-odds − 1. Spill beste side hvis EV > NHL_ML_EV_MIN
      (0,03) og odds < NHL_ML_MAX_ODDS (4,0). Flat 100 kr, notionelt.
-Elo-modellens ML-sannsynlighet logges ved siden av, men styrer ikke spillene.
+Modellens ML-sannsynlighet logges ved siden av (M1 fram til A7), men styrer ikke
+spillene.
 
 Én rad per kamp, også når vi ikke spiller (status "nobet", med grunn i
 `skip_reason`), så tersklene kan sveipes i ettertid. Avregningen fyller også
@@ -80,6 +81,8 @@ FIELDS = [
     "close_at", "close_nt_ml_home", "close_nt_ml_away",
     "close_sharp_ml_home", "close_sharp_ml_away", "p_fair_close_home",
     "clv_nt", "clv_sharp", "settled_at",
+    # Modellen bak p_model_*. Tom på rader fra før kolonnen kom.
+    "model",
 ]
 NUMERIC_FIELDS = {
     "nt_ml_home", "nt_ml_away", "nt_hub_home", "nt_hub_draw", "nt_hub_away",
@@ -228,6 +231,7 @@ def decide(
         ph, pd_, pa = probs
         row.update({"p_model_home": ph, "p_model_draw": pd_, "p_model_away": pa})
         row["p_model_ml_home"] = ml_from_three_way(ph, pd_, pa, ot_home_share(ph, pa, model_meta))[0]
+        row["model"] = model_row.get("model") or ""
 
     nt_ml = _two_way(markets.get("ML"))
     if nt_ml:
@@ -279,7 +283,7 @@ def decide_new(
     matches: Dict[str, Dict[str, Any]],
     now: datetime,
     model_rows: Optional[Dict[str, Dict[str, Any]]] = None,
-    model_meta: Optional[Dict[str, Any]] = None,
+    model_meta: Optional[Dict[str, Dict[str, Any]]] = None,
     gate: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
     horizon_hours: float = DECISION_HORIZON_HOURS,
 ) -> List[Dict[str, Any]]:
@@ -287,6 +291,7 @@ def decide_new(
     Legger til én rad per kamp som starter innen `horizon_hours` og ikke
     allerede er besluttet. Kamper lenger fram venter på neste kjøring, slik at
     beslutningen tas på oddsen nærmest kampstart vi har med én daglig kjøring.
+    `model_meta` er metadata per modellkode; raden i bet-loggen velger.
     """
     existing = {r.get("game_key") for r in rows}
     limit = now + timedelta(hours=horizon_hours)
@@ -296,7 +301,9 @@ def decide_new(
         start = _parse(rec.get("start"))
         if not key or key in existing or start is None or not now < start <= limit:
             continue
-        row = decide(rec, matches.get(key), now, (model_rows or {}).get(key), model_meta, gate)
+        model_row = (model_rows or {}).get(key)
+        meta = (model_meta or {}).get((model_row or {}).get("model") or "")
+        row = decide(rec, matches.get(key), now, model_row, meta, gate)
         rows.append(row)
         existing.add(key)
         added.append(row)

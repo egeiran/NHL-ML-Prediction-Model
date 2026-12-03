@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: write  # trengs for å pushe bet_history.csv
-  actions: read    # trengs for å finne forrige modellartefakt (uten den: 403, og modellen trenes hver dag)
 
 jobs:
   update-bets:
@@ -56,72 +55,22 @@ jobs:
           pip install -r "$REQUIREMENTS_FILE"
           pip install $EXTRA_PYPI_PACKAGES
 
-      - name: Download latest model artifact (best effort)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Bumpet navn: "nhl-model-elo" var Random Forest-en (18 features).
-          # Dagens modell er logistisk regresjon på 3 features. ensure_model.py
-          # sjekker versjonen uansett, men eget navn hindrer også at
-          # model-eval-jobben på en branch overskriver produksjonsmodellen.
-          ARTIFACT_NAME: nhl-model-logreg
-        run: |
-          set -euo pipefail
-          mkdir -p NHL/models
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100"
-          response=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api" || true)
-          if [ -z "$response" ]; then
-            echo "No response from artifact API, will train if needed."
-            exit 0
-          fi
-          url=$(python - <<'PY'
-          import os, sys, json
-          data_str = sys.stdin.read().strip()
-          if not data_str:
-              sys.exit(0)
-          try:
-              data = json.loads(data_str)
-          except Exception:
-              sys.exit(0)
-          target = os.environ.get("ARTIFACT_NAME", "nhl-model")
-          for art in data.get("artifacts", []):
-              if art.get("name") == target and not art.get("expired"):
-                  print(art.get("archive_download_url", ""))
-                  break
-          PY
-          )
-          if [ -z "$url" ]; then
-            echo "No model artifact found, will train if needed."
-            exit 0
-          fi
-          echo "Downloading model artifact: $ARTIFACT_NAME"
-          curl -L -H "Authorization: Bearer $GH_TOKEN" -o /tmp/model.zip "$url"
-          unzip -o /tmp/model.zip -d NHL/models
-
-      - name: Ensure model artifact
-        working-directory: NHL
-        run: |
-          # Trener på nytt når modellen mangler, er inkompatibel eller er over
-          # en uke gammel (NHL_MODEL_MAX_AGE_DAYS). Feiler treningen, beholdes
-          # en kompatibel modell. Se ensure_model.py.
-          python ensure_model.py
-
       - name: Update Elo ratings from NHL API
         working-directory: NHL
         run: |
-          # Ruller Elo framover med faktiske resultater siden 2020 slik at
-          # ratingene er ferske for dagens kamper. Feiler ikke jobben hvis
-          # APIet er nede – da beholdes forrige fil.
+          # Ruller Elo framover med faktiske resultater siden 2020. Den brukes
+          # av M1 og på Elo-sida. Feiler ikke jobben hvis APIet er nede – da
+          # beholdes forrige fil.
           python update_elo_ratings.py || echo "[WARN] Elo-oppdatering feilet, beholder eksisterende ratings."
 
-      - name: Upload model artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: nhl-model-logreg
-          path: |
-            NHL/models/nhl_model.pkl
-            NHL/models/elo_ratings.json
-          if-no-files-found: error
-          retention-days: 30
+      # Ratingene bak A7: resultatene siden i går, og en uke til, så rettelser
+      # hos NHL kommer med. Feiler den, står forrige fil og jobben går videre på
+      # den. Sluttsteget gjør jobben rød.
+      - name: Update A7 ratings
+        id: a7_ratings
+        working-directory: NHL
+        continue-on-error: true
+        run: python update_a7_ratings.py
 
       - name: Run daily bet update
         working-directory: NHL
@@ -191,7 +140,7 @@ jobs:
         # bet-historikk og Elo-ratings blir committet.
         continue-on-error: true
         run: |
-          if ! python test_site_export.py || ! python test_predictions.py; then
+          if ! python test_site_export.py || ! python test_predictions.py || ! python test_a7.py; then
             {
               echo "> [!WARNING]"
               echo "> Eksporttestene feilet – site-dataen ble ikke oppdatert."
@@ -233,7 +182,7 @@ jobs:
           # (site-dataen er utracket første gang den genereres).
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add NHL/data/bet_history.csv NHL/data/bet_below_threshold.csv NHL/data/bet_shadow.csv NHL/data/predictions.csv NHL/data/predictions_run.json NHL/models/elo_ratings.json docs/predictions.png docs/TODAY.md docs/portfolio.png docs/daily_profit.png docs/elo.png docs/blalinja/stake_truth.json README.md nhl-frontend/public/data/*.json NHL/data/odds NHL/data/strategy_ml.csv
+          git add NHL/data/bet_history.csv NHL/data/bet_below_threshold.csv NHL/data/bet_shadow.csv NHL/data/predictions.csv NHL/data/predictions_run.json NHL/models/elo_ratings.json NHL/models/a7_ratings.json docs/predictions.png docs/TODAY.md docs/portfolio.png docs/daily_profit.png docs/elo.png docs/blalinja/stake_truth.json README.md nhl-frontend/public/data/*.json NHL/data/odds NHL/data/strategy_ml.csv
 
           if git diff --cached --quiet; then
             echo "No changes to commit"
@@ -250,7 +199,7 @@ jobs:
       # gjennom, så dagens historikk er lagret uansett — det er bare stillheten
       # vi ikke vil ha.
       - name: Fail if generated data is stale
-        if: steps.export_tests.outcome != 'success' || steps.export.outcome != 'success' || steps.stake_truth.outcome != 'success' || steps.frontend_tests.outcome == 'failure' || steps.market_shadow.outcome == 'failure' || steps.predictions.outcome == 'failure'
+        if: steps.export_tests.outcome != 'success' || steps.export.outcome != 'success' || steps.stake_truth.outcome != 'success' || steps.frontend_tests.outcome == 'failure' || steps.market_shadow.outcome == 'failure' || steps.predictions.outcome == 'failure' || steps.a7_ratings.outcome == 'failure'
         run: |
           if [ "${{ steps.export_tests.outcome }}" != "success" ]; then
             echo "::error::Eksporttestene feilet – site-dataen ble ikke oppdatert."
@@ -270,6 +219,10 @@ jobs:
           if [ "${{ steps.predictions.outcome }}" = "failure" ]; then
             echo "::error::Prognoseloggen (predictions_log.py) feilet. Forsiden kan mangle kveldens"
             echo "::error::prognoser. Porteføljen er ikke berørt."
+          fi
+          if [ "${{ steps.a7_ratings.outcome }}" = "failure" ]; then
+            echo "::error::Ratingene bak A7 (update_a7_ratings.py) ble ikke oppdatert. Prognosene og"
+            echo "::error::spillene i dag bygger på forrige fil."
           fi
           if [ "${{ steps.stake_truth.outcome }}" != "success" ]; then
             echo "::error::stake_truth.json ble ikke regenerert. Den er nå ute av takt"

@@ -147,6 +147,27 @@ test('kveldslinja går gjennom hver kamp', () => {
 });
 
 test('regnestykket går fra 50 til prosenten på forsiden', () => {
+    const r = {
+        goals_diff: 0.8, shots_diff: 14, home_b2b: 0, away_b2b: 0, home: 0.5363, goals: 0.6811, shots: 0.7961, rest: 0.7961,
+    };
+    const navn = { home: 'WSH', away: 'VAN' };
+    assert.deepEqual(P.regnestykke(r, 'home', navn), [
+        { navn: 'To like lag', nivå: 50, endring: 0 },
+        { navn: 'Spiller hjemme', nivå: 54, endring: 4 },
+        { navn: '0,8 mål bedre', nivå: 68, endring: 14 },
+        { navn: '14 pp mer av skuddene', nivå: 80, endring: 12 },
+        { navn: 'Ingen spilte i går', nivå: 80, endring: 0 },
+    ]);
+    const borte = P.regnestykke({ ...r, goals_diff: -0.04, shots_diff: -2.6, home_b2b: 1, rest: 0.365 }, 'away', navn);
+    assert.deepEqual(borte.map((s) => s.navn), [
+        'To like lag', 'Spiller borte', 'Like på mål', '3 pp mer av skuddene', 'WSH spilte i går',
+    ]);
+    assert.equal(borte[4].nivå, P.prosenter({ p_ml_home: 0.365 }).away);
+    const svak = P.regnestykke({ ...r, goals_diff: -0.26, shots_diff: 0.4 }, 'home', navn);
+    assert.deepEqual([svak[2].navn, svak[3].navn], ['0,3 mål svakere', 'Like på skudd']);
+});
+
+test('regnestykket fra M1 vises fortsatt', () => {
     const r = { elo_diff: 25.9, home_b2b: 0, away_b2b: 1, home: 0.5388, elo: 0.5862, rest: 0.637 };
     const navn = { home: 'VGK', away: 'UTA' };
     assert.deepEqual(P.regnestykke(r, 'home', navn), [
@@ -166,6 +187,40 @@ test('regnestykket går fra 50 til prosenten på forsiden', () => {
     assert.equal(P.regnestykke({ ...r, elo_diff: -10.6 }, 'home', navn)[2].navn, '11 mindre i Elo');
     assert.equal(P.regnestykke({ ...r, elo_diff: 0.2, away_b2b: 0 }, 'away', navn)[2].navn, 'Like i Elo');
     assert.equal(P.regnestykke({ ...r, away_b2b: 0 }, 'home', navn)[3].navn, 'Ingen spilte i går');
+});
+
+test('en kamp kan sees fra begge modellene', () => {
+    const k = { model: 'A7', p_ml_home: 0.42, pick: 'away', steps: { goals: 1 }, p_ml_home_m1: 0.53, steps_m1: { elo: 1 } };
+    assert.equal(P.settFra(k, 'A7'), k);
+    const m1 = P.settFra(k, 'M1');
+    assert.deepEqual([m1.p_ml_home, m1.pick, m1.steps], [0.53, 'home', { elo: 1 }]);
+    assert.equal(P.settFra({ ...k, p_ml_home_m1: null }, 'M1'), null);
+    // Før A7 var prognosen M1s. Random Forest kan ikke regnes på nytt.
+    const gammel = { p_ml_home: 0.6, pick: 'home' };
+    assert.equal(P.settFra(gammel, 'M1'), gammel);
+    assert.equal(P.settFra(gammel, 'A7'), null);
+    assert.equal(P.settFra({ ...gammel, model: 'RF', p_ml_home_m1: null }, 'M1'), null);
+});
+
+test('styrken er snittet av alle oppgjør', () => {
+    const o = {
+        'BOS-MTL': { prob_ml_home: 0.7, prob_ml_home_m1: 0.6 },
+        'MTL-BOS': { prob_ml_home: 0.4, prob_ml_home_m1: null },
+    };
+    const a7 = P.styrker(o, 'A7');
+    assert.equal(a7.BOS.toFixed(3), '0.650');
+    assert.equal((a7.BOS + a7.MTL).toFixed(3), '1.000');
+    assert.equal(P.styrker(o, 'M1').MTL.toFixed(3), '0.400');
+});
+
+test('modellbyttene havner mellom kampene', () => {
+    const rader = ['2026-10-16', '2026-10-18', '2026-10-18', '2026-12-01'].map((date) => ({ date }));
+    const bytter = [
+        { date: '2026-10-18', from: 'RF', to: 'M1' },
+        { date: '2026-12-03', from: 'M1', to: 'A7' },
+    ];
+    assert.deepEqual(P.bytteIndekser(rader, bytter), [1]);
+    assert.deepEqual(P.bytteIndekser([], bytter), []);
 });
 
 test('prikkene finner en rute når antallet ikke er likt', () => {
