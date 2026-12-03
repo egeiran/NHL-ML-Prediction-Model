@@ -132,6 +132,8 @@ export interface Kandidat {
     delta: number;
     low: number;
     high: number;
+    /** Hele intervallet er under null. */
+    sure: boolean;
     /** Antall sesonger den var bedre, av `seasons`. */
     better: number;
     seasons: number;

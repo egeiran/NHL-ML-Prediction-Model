@@ -1,22 +1,21 @@
 import { Prikk } from '@/components/ui/Prikk';
 import { nf } from '@/lib/format';
-import { sikkertBedre } from '@/lib/prognoser';
 import type { BacktestData, Kandidat } from '@/types';
 import styles from './Modellen.module.css';
 
 const I_BRUK = ['Elo-forskjellen mellom lagene', 'Hvem som spilte i går'];
 
-/** Det som er testet i `NHL/evaluate_models.py`, med koden derfra. */
+/** Det som er testet i `NHL/evaluate_models.py`, med koden derfra. M4–M6 bygger på raden over. */
 const TESTET: readonly (readonly [string, string])[] = [
-    ['M5', 'Skudd, målsjanser (xG) og keeper'],
-    ['M3', 'Finjustert Elo'],
-    ['M4', 'Hviledager, reise og tidssoner'],
     ['M2', 'Regne ut vinneren direkte'],
-    ['M6', 'En mer avansert modelltype'],
+    ['M3', 'Finjustert Elo'],
+    ['M4', '+ hviledager, reise og tidssoner'],
+    ['M5', '+ skudd, målsjanser (xG) og keeper'],
+    ['M6', '+ en mer avansert modelltype'],
 ];
 
 function resultat(k: Kandidat): string {
-    return sikkertBedre(k) ? `Bedre i ${k.better} av ${k.seasons} sesonger` : 'Ingen sikker bedring';
+    return k.sure ? `Bedre i ${k.better} av ${k.seasons} sesonger` : 'Ingen sikker bedring';
 }
 
 /** Hva modellen bruker, og hva som er prøvd. */
@@ -29,7 +28,7 @@ export function Inndata({ backtest }: { backtest: BacktestData | null }) {
         <section className={`kant ${styles.inndata}`}>
             <p className="ingress">
                 {testet.length && backtest
-                    ? `Fylte prikker er i bruk. Resten er testet på ${nf(backtest.n)} kamper modellen ikke hadde sett.`
+                    ? `Fylte prikker er i bruk. Resten er testet på ${nf(backtest.n)} kamper modellen ikke hadde sett. Med + er alt fra raden over også med.`
                     : 'Dette bruker modellen.'}{' '}
                 Ut kommer sjansen for hvert lag etter 60 minutter og for overtid, regnet om til hvem som vinner kampen.
             </p>

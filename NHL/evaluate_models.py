@@ -408,6 +408,8 @@ def site_candidates(results: Dict[str, pd.DataFrame], seasons: Sequence[int]) ->
         out.append({
             "code": code,
             "delta": round(float(diff.mean()), 4), "low": round(float(low), 4), "high": round(float(high), 4),
+            # Som ✓ i rapporten: hele intervallet under null, før avrunding.
+            "sure": bool(high < 0),
             "better": int(sum(diff[ref["season"] == s].mean() < 0 for s in seasons)),
             "seasons": len(seasons),
         })

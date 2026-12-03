@@ -23,6 +23,8 @@ export function Bane({ stående = false }: { stående?: boolean }) {
                     ? `${-HALV} ${-LINJE / 2} ${2 * HALV} ${LENGDE + LINJE / 2}`
                     : `${-FØR} ${-HALV} ${FØR + LENGDE} ${2 * HALV}`
             }
+            // Fast bredde: blir footeren høyere enn 620 px, strekkes banen framfor å gå over teksten.
+            preserveAspectRatio={stående ? undefined : 'none'}
             aria-hidden="true"
             className={stående ? styles.baneStående : styles.bane}
         >

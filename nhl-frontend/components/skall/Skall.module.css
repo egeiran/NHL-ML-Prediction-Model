@@ -60,6 +60,7 @@
   position: absolute;
   top: 0;
   right: var(--vant);
+  width: calc(620px * 95 / 85);
   height: 100%;
 }
 

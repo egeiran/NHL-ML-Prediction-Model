@@ -22,7 +22,7 @@ export function Modellen() {
         <>
             {prognoser.data ? <Topp prognoser={prognoser.data} /> : <Tilstand {...prognoser} />}
             <Inndata backtest={backtest.data} />
-            {backtest.data ? <Treffsikker backtest={backtest.data} /> : null}
+            {backtest.data ? <Treffsikker backtest={backtest.data} /> : backtest.feil ? <Tilstand {...backtest} /> : null}
             {/* Ankeret står i den statiske siden, så lenker hit virker før tallene er lastet. */}
             <div id="elo">
                 <Suspense>

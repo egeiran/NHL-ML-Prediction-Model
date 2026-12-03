@@ -287,8 +287,13 @@ def attach_steps(upcoming: List[Dict[str, Any]]) -> None:
         except Exception as exc:  # pynt på /modellen, skal ikke velte forsiden
             print(f"  [WARN] regnestykket for {row['home']}-{row['away']}: {type(exc).__name__}: {exc}")
             continue
-        if abs(steps["rest"] - row["p_ml_home"]) <= STEPS_TOLERANCE:
-            row["steps"] = steps
+        if abs(steps["rest"] - row["p_ml_home"]) > STEPS_TOLERANCE:
+            continue
+        # Regnestykket skal ende på nøyaktig den prosenten forsiden viser.
+        if not (steps["home_b2b"] or steps["away_b2b"]):
+            steps["elo"] = row["p_ml_home"]
+        steps["rest"] = row["p_ml_home"]
+        row["steps"] = steps
 
 
 def example_steps() -> Optional[Dict[str, float]]:

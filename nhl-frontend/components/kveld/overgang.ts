@@ -312,6 +312,9 @@ export function startOvergang({ rot, maske, lerret, sti, kamper, rute, tom }: De
             sist = 0;
             v = VED[ny];
             fart = 0;
+            // Et halvferdig bilde skal ikke tones ut oppå det nye.
+            tegner?.setTransform(1, 0, 0, 1, 0, 0);
+            tegner?.clearRect(0, 0, lerret.width, lerret.height);
             vis();
         } else if (!ramme) {
             form = null;

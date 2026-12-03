@@ -3,7 +3,7 @@
  * sendes inn. Testes av `lib/prognoser.test.mjs`.
  */
 
-import type { KampDag, Kandidat, Prognose, Regnestykke, Side, Spill } from '@/types';
+import type { KampDag, Prognose, Regnestykke, Side, Spill } from '@/types';
 
 const TIME = 3_600_000;
 
@@ -315,9 +315,4 @@ export function regnestykke(r: Regnestykke, side: Side, navn: { home: string; aw
         nivå,
         endring: i ? nivå - nivåer[i - 1][1] : 0,
     }));
-}
-
-/** Om hele intervallet er bedre enn dagens modell. */
-export function sikkertBedre(k: Kandidat): boolean {
-    return k.delta < 0 && k.high <= 0;
 }

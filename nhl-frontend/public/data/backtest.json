@@ -38,6 +38,7 @@
       "delta": -0.0001,
       "low": -0.0003,
       "high": 0.0001,
+      "sure": false,
       "better": 7,
       "seasons": 11
     },
@@ -46,6 +47,7 @@
       "delta": -0.0005,
       "low": -0.0009,
       "high": -0.0,
+      "sure": true,
       "better": 8,
       "seasons": 11
     },
@@ -54,6 +56,7 @@
       "delta": -0.0004,
       "low": -0.0009,
       "high": 0.0002,
+      "sure": false,
       "better": 9,
       "seasons": 11
     },
@@ -62,6 +65,7 @@
       "delta": -0.0036,
       "low": -0.005,
       "high": -0.0021,
+      "sure": true,
       "better": 11,
       "seasons": 11
     },
@@ -70,6 +74,7 @@
       "delta": -0.0002,
       "low": -0.0018,
       "high": 0.0013,
+      "sure": false,
       "better": 6,
       "seasons": 11
     },
@@ -78,6 +83,7 @@
       "delta": -0.0033,
       "low": -0.0046,
       "high": -0.0021,
+      "sure": true,
       "better": 11,
       "seasons": 11
     }

@@ -335,6 +335,14 @@ def test_steps_explain_the_logged_prediction():
             "elo_diff": 26.0, "home_b2b": 0, "away_b2b": 1, "home": 0.54, "elo": 0.566, "rest": 0.616,
         }
         assert games[1]["steps"] is None and games[2]["steps"] is None
+        # Et lite avvik vises, men ender på tallet i loggen.
+        near = [{**games[0], "p_ml_home": 0.6149}]
+        ex.attach_steps(near)
+        assert (near[0]["steps"]["elo"], near[0]["steps"]["rest"]) == (0.566, 0.6149)
+        ex.build_live_features = lambda *a, **k: pd.DataFrame([{"elo_diff": 26.0, "home_b2b": 0, "away_b2b": 0}])
+        rested = [{**games[0], "p_ml_home": 0.5651}]
+        ex.attach_steps(rested)
+        assert rested[0]["steps"]["elo"] == rested[0]["steps"]["rest"] == 0.5651
         assert ex.example_steps()["elo"] == 0.64
         ex.predict_rows = lambda frame: 1 / 0
         assert ex.example_steps() is None
@@ -358,8 +366,8 @@ def test_candidates_are_measured_against_todays_model():
         [20242025, 20252026],
     )
     assert [c["code"] for c in out] == ["M5", "M6"]
-    assert out[0] == {"code": "M5", "delta": -0.1, "low": -0.1, "high": -0.1, "better": 2, "seasons": 2}
-    assert out[1]["better"] == 1 and out[1]["high"] > 0
+    assert out[0] == {"code": "M5", "delta": -0.1, "low": -0.1, "high": -0.1, "sure": True, "better": 2, "seasons": 2}
+    assert out[1]["better"] == 1 and out[1]["high"] > 0 and out[1]["sure"] is False
 
 
 def test_export_keeps_previous_files_when_nhl_api_is_down(tmp: Path):

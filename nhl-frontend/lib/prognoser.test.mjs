@@ -168,14 +168,6 @@ test('regnestykket går fra 50 til prosenten på forsiden', () => {
     assert.equal(P.regnestykke({ ...r, away_b2b: 0 }, 'home', navn)[3].navn, 'Ingen spilte i går');
 });
 
-test('en kandidat er bare bedre når hele intervallet er under null', () => {
-    const k = { code: 'M5', delta: -0.0036, low: -0.005, high: -0.0021, better: 11, seasons: 11 };
-    assert.ok(P.sikkertBedre(k));
-    assert.ok(P.sikkertBedre({ ...k, high: 0 }));
-    assert.ok(!P.sikkertBedre({ ...k, high: 0.0002 }));
-    assert.ok(!P.sikkertBedre({ ...k, delta: 0.001, high: 0.002 }));
-});
-
 test('prikkene finner en rute når antallet ikke er likt', () => {
     for (const ruter of [1, 2, 60, 433, 436, 1312]) {
         const treff = Array.from({ length: 433 }, (_, i) => P.ruteFor(i, 433, ruter));
