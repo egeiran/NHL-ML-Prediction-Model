@@ -96,8 +96,11 @@ python export_site_data.py    # skriver til ../nhl-frontend/public/data/
 | `teams.json` | Lagene som kan velges (kun lag med ferske data) |
 | `value-report.json` | Samme payload som `GET /value-report` |
 | `portfolio.json` | Samme payload som `GET /portfolio` (nyeste sesong med spill) |
-| `portfolio-all.json` | Samme payload for alle sesonger (`GET /portfolio?all_seasons=true`). Brukes av `/modell` og `/skygge`, som analyserer hele historikken |
-| `matchups.json` | Forhåndsberegnet prediksjon for alle lagkombinasjoner + siste 5 kamper pr. lag |
+| `portfolio-all.json` | Samme payload for alle sesonger (`GET /portfolio?all_seasons=true`). Brukes av analysen i `lib/analysis.ts` og `stake_truth.json` |
+| `predictions.json` | Prognoseloggen for sesongen (`data/predictions.csv`): modellens lag, Norsk Tippings lag og vinneren per kamp, kommende kamper og når det spilles neste gang |
+| `accuracy.json` | Treffsikkerhet på vinner inkl. overtid: modellen, Norsk Tipping og hjemmelaget på de samme kampene |
+| `backtest.json` | Treffprosent og kalibrering i backtest. Skrives av `evaluate_models.py --site-json` i den månedlige `model-candidates.yml`, ikke av eksporten |
+| `matchups.json` | Forhåndsberegnet prediksjon for alle lagkombinasjoner (`prob_ml_home` = hjemmelaget vinner inkl. overtid) + siste 5 kamper pr. lag |
 | `elo.json` | Elo-ratings for de aktive lagene (visningsforkortelser) + parametere og datagrunnlag |
 | `shadow.json` | Skyggeloggen – kampene som røk på EV-terskelen eller oddstaket |
 | `strategy-ml.json` | Skyggestrategien på vinner inkl. OT (`data/strategy_ml.csv`), sammendrag, siste kjøring og tavla (`board`: NT mot Pinnacle de neste 48 timene) |
@@ -108,14 +111,16 @@ python export_site_data.py    # skriver til ../nhl-frontend/public/data/
   fila og resten oppdateres som normalt.
 - Er NHL-APIet delvis nede, skrives ikke halve laglister eller halve oddsrapporter:
   eksporten krever data for minst 24 lag og minst halvparten av kampene, ellers beholdes
-  forrige fil. Seksjoner som ble hoppet over listes i `meta.json` og vises i UI-et.
+  forrige fil. Seksjoner som ble hoppet over listes i `meta.json`.
 - Logikken deles med API-et via `NHL/report_service.py`, så JSON-filene og endepunktene
   gir identiske payloads.
 - `python test_site_export.py` kjører en offline-test av rapportlogikken og eksporten
   (stubber nettverk og modell, krever ingen trent `nhl_model.pkl`).
-- `cd nhl-frontend && npm test` sjekker blant annet at analysen på `/modell` gir
-  nøyaktig de samme tallene som fasiten i `docs/blalinja/stake_truth.json`. Testene
-  kjører i `frontend-tests.yml` og i den daglige jobben etter eksporten.
+- `python test_predictions.py` tester prognoseloggen, treffsikkerheten og omkjøringen
+  når oddsen manglet.
+- `cd nhl-frontend && npm test` sjekker blant annet at `lib/analysis.ts` gir nøyaktig
+  de samme tallene som fasiten i `docs/blalinja/stake_truth.json`, og at radene i
+  `predictions.json` gir tallene i `accuracy.json`. Testene kjører i `frontend-tests.yml` og i den daglige jobben etter eksporten.
 
 ## 📋 API Endpoints
 - `GET /` – API info.
@@ -131,23 +136,22 @@ python export_site_data.py    # skriver til ../nhl-frontend/public/data/
 - `POST /portfolio/update` – Avregner ferdige kamper og legger til nye value-bets. Body-felter: `days_ahead`, `stake_per_bet`, `min_value`, `draw_min_value`, `max_odds`, `value_games` (prefetch fra frontend).
 
 ## 🎨 Frontend
-Frontenden («Blålinja») er en statisk Next.js-app med sju ruter. Detaljene står i
-`nhl-frontend/README.md`; kort fortalt:
+Frontenden («Blålinja») er en statisk Next.js-app med tre sider og en kampanalyse.
+Detaljene står i `nhl-frontend/README.md`; kort fortalt:
 
 | Rute | Viser |
 | --- | --- |
-| `/` | Dagens spill, porteføljekurven og de siste avgjorte |
-| `/verdi` | Value-rapporten for kampprogrammet (HUB, justerbar EV-terskel) og fanen «Vinner inkl. OT · Pinnacle» med NT mot Pinnacle de neste 48 timene |
-| `/kamp` | Egendefinert matchup: sannsynligheter, siste 5 kamper, nøkkeltall |
-| `/historikk` | Beslutningsloggen — hvert spill som er lagt inn |
-| `/elo` | Ligaen rangert etter Elo, med parametere og datagrunnlag |
-| `/modell` | Kalibrering, EV-/odds-kvartiler, innsatssimulator og åpne funn |
-| `/skygge` | Skyggeloggen mot den faktiske porteføljen |
-| `/marked` | Skyggestrategien på vinner inkl. OT mot Pinnacle (CLV, fremdrift mot 150 spill) |
+| `/` | Kveldens prognoser, og hvor mange vinnere modellen, Norsk Tipping og hjemmelaget har truffet |
+| `/resultater` | Alle prognoser med modellens lag, vinneren og traff/bom. `?visning=portefolje` viser spillene |
+| `/modellen` | Kalibrering i backtest, hva modellen bruker, Elo-linja med fri kampanalyse, og uenighetene med Norsk Tipping |
+| `/kamp?id=…` | Kampanalysen for én av kveldens kamper, åpnes fra forsiden |
 
-- Tallene på skjermene regnes fra `public/data/*.json` ved lasting. Terskler
-  (`value_min`, `draw_value_min`, `max_odds`) leses fra `meta.json` — Python er
-  sannheten, og de skal ikke skrives inn i komponentene.
+De gamle adressene (`/verdi`, `/historikk`, `/elo`, `/modell`, `/skygge`, `/marked`)
+videresendes.
+
+- Et treff er at laget modellen trodde mest på, vant kampen inkludert overtid.
+  Modellen vises alltid sammen med Norsk Tipping på de samme kampene.
+- Sannsynlighetene regnes i Python. Frontend skal ikke ha modellkonstanter.
 - API-base kan settes via `NEXT_PUBLIC_API_BASE` (default: `http://localhost:8000` i dev). Uten verdi kjører frontend i statisk modus mot `public/data/`.
 
 ## 🧠 Backend
@@ -381,11 +385,25 @@ Prediction Model/
    i løpet av kvelden. Closing line value (oddsen vi fikk / sluttoddsen − 1) viser
    mye raskere enn ROI om modellen finner priser markedet senere retter seg etter,
    og vises i statuslinja øverst når det finnes data.
-10. **Tilpasninger**: juster stake/value/odds i `bet_tracker.update_daily_bets` eller i body til `/portfolio/update`:
+    Den samme workflowen fyller inn odds i prognoseloggen, og starter den daglige
+    jobben på nytt (`odds_retry.py`, høyst to ganger per dag) når Norsk Tipping har
+    lagt ut odds på en kamp som mangler i begge bet-loggene. En omkjøring tar bare
+    kampene som mangler og starter før neste daglige kjøring; låste rader røres ikke,
+    og skyggestrategien på vinner inkl. OT kjøres ikke. `bet-ledger`-køen holder én
+    ventende kjøring, så ingenting startes når noe alt står der. Blir omkjøringen selv
+    fortrengt, spør neste closing-kjøring igjen.
+10. **Prognoselogg.** `predictions_log.py` fører én prognose per grunnseriekamp, også
+    uten odds, og vinneren inkludert overtid i `data/predictions.csv`. Prognosen er den
+    fra siste kjøring før kampstart: den regnes fra to døgn før og endres aldri etter
+    start. Kampene kobles på NHLs kamp-id. Ligger kampen i en bet-logg, brukes
+    sannsynlighetene derfra. Kamper uten prognose etterfylles ikke, men telles med i
+    dekningen. Norsk Tippings lag er det med lavest odds; ved lik odds har de ikke
+    noe lag, og kampen er ikke med i sammenligningen.
+11. **Tilpasninger**: juster stake/value/odds i `bet_tracker.update_daily_bets` eller i body til `/portfolio/update`:
     ```json
     { "days_ahead": 1, "stake_per_bet": 100, "min_value": 0.15, "max_odds": 4.0 }
     ```
-11. **GitHub Actions**: `.github/workflows/daily-bet-update.yml` kjører daglig, sørger for
+12. **GitHub Actions**: `.github/workflows/daily-bet-update.yml` kjører daglig, sørger for
     modell (`ensure_model.py`), eksporterer statisk site-data og committer ny
     `bet_history.csv` + `nhl-frontend/public/data/`. Den regenererer også
     `docs/blalinja/stake_truth.json` rett etter `bet_tracker.py` — fasiten

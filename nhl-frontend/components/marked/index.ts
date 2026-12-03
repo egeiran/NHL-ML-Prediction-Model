@@ -1,1 +1,0 @@
-export { MarkedSkjerm } from './MarkedSkjerm';

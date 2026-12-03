@@ -2,7 +2,8 @@ name: Model Candidates
 
 # Full walk-forward-sammenligning av modellkandidatene (evaluate_models.py):
 # game.csv + NHL-APIet, Elo-tuning og MoneyPuck-features (xG, skudd, GSAx).
-# Skriver docs/model_eval.md. Tung (~3 min + 128 MB nedlasting), derfor
+# Skriver docs/model_eval.md og nhl-frontend/public/data/backtest.json.
+# Tung (~3 min + 128 MB nedlasting), derfor
 # månedlig og på forespørsel – ikke på hver push.
 #
 # MoneyPuck-data er fri for ikke-kommersiell bruk med kreditering
@@ -60,11 +61,14 @@ jobs:
 
       - name: Evaluate model candidates
         working-directory: NHL
+        env:
+          # Treffprosent og kalibrering på /modellen. Bare denne jobben skriver fila.
+          SITE_JSON: ../nhl-frontend/public/data/backtest.json
         run: |
           if [ -s /tmp/moneypuck/all_teams.csv ]; then
-            python evaluate_models.py --with-api --moneypuck /tmp/moneypuck/all_teams.csv
+            python evaluate_models.py --with-api --moneypuck /tmp/moneypuck/all_teams.csv --site-json "$SITE_JSON"
           else
-            python evaluate_models.py --with-api
+            python evaluate_models.py --with-api --site-json "$SITE_JSON"
           fi
 
       - name: Commit report
@@ -72,7 +76,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/model_eval.md
+          git add docs/model_eval.md nhl-frontend/public/data/backtest.json
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0

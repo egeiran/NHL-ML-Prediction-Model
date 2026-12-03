@@ -1,0 +1,221 @@
+.topp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 40px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  padding-bottom: 14px;
+  position: relative;
+  z-index: 3;
+}
+
+.ordmerke {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.meny {
+  display: flex;
+  gap: clamp(20px, 3vw, 40px);
+}
+
+.punkt {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 17px;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+
+.aktiv {
+  border-bottom-color: var(--bla);
+}
+
+/* Footeren. Under 640 px ligger angrepssonen under teksten. Fra 1060 px synes hele. */
+
+.bunn {
+  --vant: clamp(20px, 4.5vw, 64px);
+  position: relative;
+  min-height: 620px;
+  display: flex;
+  overflow: clip;
+}
+
+/* Isen til venstre for tegningen. Stopper før hjørnet, som tegningen fyller selv. */
+.is {
+  position: absolute;
+  inset: 0 calc(var(--vant) + 260px) 0 0;
+  background: var(--is);
+}
+
+.bane {
+  position: absolute;
+  top: 0;
+  right: var(--vant);
+  width: calc(620px * 95 / 85);
+  height: 100%;
+}
+
+.baneStående {
+  display: none;
+}
+
+.isflate {
+  fill: var(--is);
+}
+
+.merking {
+  fill: none;
+  stroke: var(--isstrek);
+  stroke-width: 0.35;
+}
+
+.merking .punktIs {
+  fill: var(--isstrek);
+}
+
+.merking .mål {
+  stroke: var(--slate);
+}
+
+.blålinje {
+  fill: var(--bla);
+}
+
+.bunnInnhold {
+  position: relative;
+  flex: 1 1 auto;
+  padding-top: 56px;
+  padding-bottom: 26px;
+  /* Til venstre for blålinja: 77 av 85 fot av høyden, og litt luft. */
+  padding-right: max(var(--kant), calc(var(--vant) + 620px * 77 / 85 + 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  justify-content: space-between;
+}
+
+.bunnTopp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  justify-content: space-between;
+}
+
+.stortOrdmerke {
+  flex: 1 1 260px;
+  font-size: clamp(40px, 6vw, 86px);
+}
+
+.bunnMeny {
+  display: flex;
+  flex-direction: column;
+}
+
+.bunnMeny a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 20px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.bunn a:hover {
+  color: var(--slate);
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+.bunnBunn {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.teknikk {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, max-content));
+  gap: 16px 48px;
+  max-width: 600px;
+}
+
+@media (min-width: 1800px) {
+  .teknikk {
+    max-width: none;
+  }
+}
+
+.teknikk dt {
+  font-size: 14px;
+}
+
+.teknikk dd {
+  font-weight: 500;
+}
+
+.kilder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 32px;
+  min-height: 21px;
+  font-size: 14px;
+}
+
+.kilder a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 1059px) {
+  .is {
+    inset: 0;
+  }
+
+  .bane {
+    right: auto;
+    left: 46%;
+  }
+
+  .bunnInnhold {
+    padding-right: calc(54% - 620px * 18 / 85 + 24px);
+  }
+}
+
+@media (max-width: 639px) {
+  .bunn {
+    flex-direction: column;
+    background: var(--bakgrunn);
+  }
+
+  .is,
+  .bane {
+    display: none;
+  }
+
+  .bunnInnhold {
+    padding-right: var(--kant);
+    min-height: 480px;
+    background: var(--is);
+  }
+
+  .baneStående {
+    display: block;
+    width: 100%;
+  }
+}
+
+.foreldet {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  background: var(--is);
+  font-weight: 500;
+}

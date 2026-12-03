@@ -44,6 +44,10 @@ jobs:
         working-directory: NHL
         run: python test_site_export.py
 
+      - name: Run prediction log tests
+        working-directory: NHL
+        run: python test_predictions.py
+
       - name: Run market/strategy tests
         working-directory: NHL
         run: python test_market.py

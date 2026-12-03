@@ -133,8 +133,11 @@ def install_stubs(teams_with_data=None):
 
     from live import live_feature_builder as lfb
 
+    import predictions_log
+
     rs.get_team_recent_games = get_recent
     lfb.plays_on = plays_on
+    predictions_log.fetch_schedule = lambda first, last, get_json=None: []
     rs.get_nhl_matches_range = fake_odds
     # Diskcachen omgås så testen ikke plukker opp ekte data.
     rs.get_cached_team_games = lambda abbr: None
@@ -223,6 +226,8 @@ def test_full_export(tmp: Path):
         "value-report.json",
         "portfolio.json",
         "portfolio-all.json",
+        "predictions.json",
+        "accuracy.json",
         "matchups.json",
         "elo.json",
         "shadow.json",
@@ -252,6 +257,18 @@ def test_full_export(tmp: Path):
     assert strategy["params"]["target_bets"] == 150
     assert {"summary", "status", "rows", "portfolio_same_period"} <= set(strategy)
     assert isinstance(strategy["rows"], list)
+
+    # Prognosene: formen forsiden og Resultater leser. Innholdet i
+    # data/predictions.csv rulles hver dag; reglene testes i test_predictions.py.
+    predictions = files["predictions.json"]
+    assert {"season", "updated_at", "rows", "upcoming", "next_days", "example"} <= set(predictions)
+    assert all("steps" in r for r in predictions["upcoming"])
+    assert predictions["example"]["elo_diff"] == 100
+    assert all(r["final"] and r["winner"] in {"home", "away"} for r in predictions["rows"])
+    assert not any(r["final"] for r in predictions["upcoming"])
+    assert {"coverage", "all", "same", "calibration"} <= set(files["accuracy.json"])
+    assert all(0 < m["prob_ml_home"] < 1 for m in matchups["matchups"].values())
+    assert all({"pick", "winner", "game_id"} <= set(b) for b in files["portfolio.json"]["bets"])
 
     # portfolio.json er nyeste sesong; portfolio-all.json er hele historikken,
     # som er det /modell og fasiten i stake_truth.json regner på.
@@ -287,6 +304,70 @@ def test_full_export(tmp: Path):
     assert meta["value_min"] == bt.DEFAULT_MIN_VALUE
     assert meta["max_odds"] == bt.DEFAULT_MAX_ODDS
     assert meta["allow_draw_bets"] == bt.ALLOW_DRAW_BETS
+
+
+def test_steps_explain_the_logged_prediction():
+    import pandas as pd
+
+    import export_site_data as ex
+
+    original = ex.predict_rows, ex.build_live_features
+    ex.predict_rows = lambda frame: [
+        {"prob_ml_home": 0.54 + r.elo_diff / 1000 - 0.04 * r.home_b2b + 0.05 * r.away_b2b}
+        for r in frame.itertuples()
+    ]
+
+    def features(away, home, game_date=None):
+        if home == "BOS":
+            raise RuntimeError("uten Elo")
+        return pd.DataFrame([{"elo_diff": 26.04, "home_b2b": 0, "away_b2b": 1}])
+
+    ex.build_live_features = features
+    try:
+        games = [
+            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.616},
+            # Loggen sier noe annet enn modellen nå, og Elo mangler: ingen av dem vises.
+            {"home": "VGK", "away": "UTA", "date": "2026-12-03", "p_ml_home": 0.63},
+            {"home": "BOS", "away": "MTL", "date": "2026-12-03", "p_ml_home": 0.55},
+        ]
+        ex.attach_steps(games)
+        assert games[0]["steps"] == {
+            "elo_diff": 26.0, "home_b2b": 0, "away_b2b": 1, "home": 0.54, "elo": 0.566, "rest": 0.616,
+        }
+        assert games[1]["steps"] is None and games[2]["steps"] is None
+        # Et lite avvik vises, men ender på tallet i loggen.
+        near = [{**games[0], "p_ml_home": 0.6149}]
+        ex.attach_steps(near)
+        assert (near[0]["steps"]["elo"], near[0]["steps"]["rest"]) == (0.566, 0.6149)
+        ex.build_live_features = lambda *a, **k: pd.DataFrame([{"elo_diff": 26.0, "home_b2b": 0, "away_b2b": 0}])
+        rested = [{**games[0], "p_ml_home": 0.5651}]
+        ex.attach_steps(rested)
+        assert rested[0]["steps"]["elo"] == rested[0]["steps"]["rest"] == 0.5651
+        assert ex.example_steps()["elo"] == 0.64
+        ex.predict_rows = lambda frame: 1 / 0
+        assert ex.example_steps() is None
+    finally:
+        ex.predict_rows, ex.build_live_features = original
+
+
+def test_candidates_are_measured_against_todays_model():
+    import pandas as pd
+
+    import evaluate_models as em
+
+    def frame(*losses):
+        return pd.DataFrame({
+            "game_id": range(len(losses)), "season": [20242025, 20242025, 20252026, 20252026], "ll_ml2": losses,
+        })
+
+    out = em.site_candidates(
+        {"M0": frame(1, 1, 1, 1), "M1": frame(0.7, 0.7, 0.7, 0.7), "M5": frame(0.6, 0.6, 0.6, 0.6),
+         "M6": frame(0.6, 0.6, 0.8, 0.8)},
+        [20242025, 20252026],
+    )
+    assert [c["code"] for c in out] == ["M5", "M6"]
+    assert out[0] == {"code": "M5", "delta": -0.1, "low": -0.1, "high": -0.1, "sure": True, "better": 2, "seasons": 2}
+    assert out[1]["better"] == 1 and out[1]["high"] > 0 and out[1]["sure"] is False
 
 
 def test_export_keeps_previous_files_when_nhl_api_is_down(tmp: Path):

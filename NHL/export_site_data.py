@@ -9,9 +9,13 @@ workflowen og legger ferdig beregnet data i `nhl-frontend/public/data/`:
   teams.json         - lagene som kan velges i matchup-panelet
   value-report.json  - dagens/kommende kamper med modellodds og EV
   portfolio.json     - porteføljens tidsserie, sammendrag og bets (inneværende sesong)
-  portfolio-all.json - samme, for alle sesonger (/modell og /skygge analyserer hele historikken)
+  portfolio-all.json - samme, for alle sesonger (analysen i lib/analysis.ts ser hele historikken)
   matchups.json      - forhåndsberegnet prediksjon for alle lagkombinasjoner
   elo.json           - Elo-ratings for de 32 aktive lagene (visningsforkortelser)
+  predictions.json   - prognoseloggen for sesongen: hver kamp med modellens lag,
+                       Norsk Tippings lag og vinneren, pluss kommende kamper
+  accuracy.json      - treffsikkerhet på vinner: modell, Norsk Tipping og
+                       hjemmelaget på de samme kampene
   shadow.json        - skyggeloggen (kampene som røk på EV-terskelen eller oddstaket)
   meta.json          - når dataen ble generert, hvilke filer som finnes og
                        pipelinens EV-/odds-terskler
@@ -26,12 +30,14 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import pandas as pd
 
+import accuracy
+import predictions_log
 from bet_tracker import (
     ALLOW_DRAW_BETS,
     DEFAULT_DRAW_MIN_VALUE,
@@ -209,6 +215,166 @@ def build_shadow() -> List[Dict[str, Any]]:
     return load_shadow()
 
 
+def _prediction_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """En rad fra prognoseloggen slik frontend leser den."""
+    p = row["p_ml_home"]
+    return {
+        "game_id": row["game_id"],
+        "date": row["date"],
+        "start_time": row["start_time"],
+        "home": row["home_abbr"],
+        "away": row["away_abbr"],
+        "p_ml_home": None if p is None else round(p, 4),
+        "p_home": row["p_home"],
+        "p_draw": row["p_draw"],
+        "p_away": row["p_away"],
+        "home_b2b": row["home_b2b"],
+        "away_b2b": row["away_b2b"],
+        "pick": predictions_log.pick(row),
+        "nt_pick": predictions_log.market_pick(row),
+        "final": row["status"] == "final",
+        "home_goals": row["home_goals"],
+        "away_goals": row["away_goals"],
+        "decided_in": row["decided_in"] or None,
+        "winner": row["winner"] or None,
+    }
+
+
+# Eksempelet /modellen viser når ingen kommende kamp har et regnestykke: 100
+# bedre i Elo hjemme, mot et lag som spilte i går.
+EXAMPLE_FEATURES = {"elo_diff": 100.0, "home_b2b": 0, "away_b2b": 1}
+
+# Så mye kan prognosen i loggen avvike fra det modellen sier nå (Elo er avrundet
+# i loggen). Over dette er regnestykket ikke det som ga prosenten.
+STEPS_TOLERANCE = 0.002
+
+
+def prediction_steps(features: Dict[str, float]) -> Dict[str, float]:
+    """
+    Regnestykket bak en prosent, sett fra hjemmelaget: sjansen mellom to like
+    lag (bare hjemmebane), så med Elo, så med back-to-back.
+    """
+    even, elo, rest = (
+        p["prob_ml_home"]
+        for p in predict_rows(pd.DataFrame([
+            {**features, "elo_diff": 0.0, "home_b2b": 0, "away_b2b": 0},
+            {**features, "home_b2b": 0, "away_b2b": 0},
+            features,
+        ]))
+    )
+    return {
+        "elo_diff": round(float(features["elo_diff"]), 1),
+        "home_b2b": int(features["home_b2b"]),
+        "away_b2b": int(features["away_b2b"]),
+        "home": round(even, 4),
+        "elo": round(elo, 4),
+        "rest": round(rest, 4),
+    }
+
+
+def attach_steps(upcoming: List[Dict[str, Any]]) -> None:
+    """
+    Legger `steps` på kommende kamper. `None` når regnestykket ikke gir
+    prosenten i loggen, f.eks. fordi prognosen er fra før en ny Elo.
+    """
+    for row in upcoming:
+        row["steps"] = None
+        try:
+            features = build_live_features(
+                to_canonical(row["away"]), to_canonical(row["home"]), game_date=row["date"]
+            ).iloc[0].to_dict()
+            steps = prediction_steps(features)
+        except Exception as exc:  # pynt på /modellen, skal ikke velte forsiden
+            print(f"  [WARN] regnestykket for {row['home']}-{row['away']}: {type(exc).__name__}: {exc}")
+            continue
+        if abs(steps["rest"] - row["p_ml_home"]) > STEPS_TOLERANCE:
+            continue
+        # Regnestykket skal ende på nøyaktig den prosenten forsiden viser.
+        if not (steps["home_b2b"] or steps["away_b2b"]):
+            steps["elo"] = row["p_ml_home"]
+        steps["rest"] = row["p_ml_home"]
+        row["steps"] = steps
+
+
+def example_steps() -> Optional[Dict[str, float]]:
+    try:
+        return prediction_steps(dict(EXAMPLE_FEATURES))
+    except Exception as exc:
+        print(f"  [WARN] eksempelet til regnestykket: {type(exc).__name__}: {exc}")
+        return None
+
+
+def build_predictions(generated_at: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """
+    Sesongens prognoser. Ferdige kamper uten prognose er ikke med i `rows`, men
+    teller i dekningen i accuracy.json. `next_days` er antall kamper per
+    nordamerikansk dag den neste uka, så forsiden kan si når det spilles neste
+    gang. Svarer ikke NHL, står lista tom.
+    """
+    now = now or datetime.now(timezone.utc)
+    rows = predictions_log.load()
+    season = max((r["season"] for r in rows), default="")
+    current = [r for r in rows if r["season"] == season and predictions_log.has_prediction(r)]
+    finished = sorted(
+        (r for r in current if r["status"] == "final"),
+        key=lambda r: (r["start_time"], r["game_id"]),
+    )
+    upcoming = sorted(
+        (r for r in current if r["status"] == "scheduled"),
+        key=lambda r: (r["start_time"], r["game_id"]),
+    )
+    next_days: Dict[str, Dict[str, Any]] = {}
+    try:
+        today = now.date()
+        schedule = predictions_log.fetch_schedule(
+            today - timedelta(days=1), today + timedelta(days=predictions_log.SCHEDULE_DAYS_AHEAD)
+        )
+    except Exception as exc:
+        print(f"  [WARN] kampprogrammet utilgjengelig: {exc}")
+        schedule = []
+    for game in schedule:
+        if game["final"] or game["cancelled"]:
+            continue
+        day = next_days.setdefault(
+            game["date"], {"date": game["date"], "games": 0, "first": game["start_time"], "last": game["start_time"]}
+        )
+        day["games"] += 1
+        day["first"] = min(day["first"], game["start_time"])
+        day["last"] = max(day["last"], game["start_time"])
+    coming = [_prediction_row(r) for r in upcoming]
+    attach_steps(coming)
+    return {
+        "generated_at": generated_at,
+        "updated_at": predictions_log.last_run() or generated_at,
+        "season": season,
+        "rows": [_prediction_row(r) for r in finished],
+        "upcoming": coming,
+        "example": example_steps(),
+        "next_days": sorted(next_days.values(), key=lambda d: d["date"]),
+    }
+
+
+def build_accuracy(generated_at: str) -> Dict[str, Any]:
+    return {"generated_at": generated_at, **accuracy.build(predictions_log.load())}
+
+
+def attach_predictions(payload: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Legger modellens lag og vinneren inkludert overtid på hvert spill, så et
+    tapt spill og en riktig vinner kan skilles. `None` når kampen ikke står i
+    prognoseloggen (sesongen 2025/26).
+    """
+    for bet in payload["bets"]:
+        row = predictions_log.match_bet(bet, rows)
+        bet["game_id"] = row["game_id"] if row else None
+        bet["pick"] = predictions_log.pick(row) if row else None
+        bet["winner"] = (row["winner"] or None) if row else None
+        bet["home_goals"] = row["home_goals"] if row else None
+        bet["away_goals"] = row["away_goals"] if row else None
+        bet["decided_in"] = (row["decided_in"] or None) if row else None
+    return payload
+
+
 def build_strategy_ml(generated_at: str) -> Dict[str, Any]:
     """
     Skyggestrategien på vinner inkl. OT (strategy_ml.py), med dagens portefølje
@@ -287,9 +453,15 @@ def main() -> int:
     run("matchups", "matchups.json", build_matchups_section, compact=True)
     run("teams", "teams.json", build_teams_section)
     run("value-report", "value-report.json", lambda: build_value_report(days, verbose=True))
-    run("portfolio", "portfolio.json", lambda: build_portfolio_payload(load_history()))
-    # Analysene på /modell og sammenligningen på /skygge skal se hele
-    # historikken, ikke bare inneværende sesong. Uten denne fila analyserte de
+    run(
+        "portfolio",
+        "portfolio.json",
+        lambda: attach_predictions(build_portfolio_payload(load_history()), predictions_log.load()),
+    )
+    run("predictions", "predictions.json", lambda: build_predictions(generated_at), compact=True)
+    run("accuracy", "accuracy.json", lambda: build_accuracy(generated_at))
+    # Analysen i lib/analysis.ts skal se hele historikken, ikke bare
+    # inneværende sesong. Uten denne fila analyserte de
     # 18 spill fra 28. september 2026, mens teksten og fasiten
     # (docs/blalinja/stake_truth.json) gjaldt alle.
     run(
