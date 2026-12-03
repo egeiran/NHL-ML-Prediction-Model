@@ -1,23 +1,23 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Knapp, Tilstand } from '@/components/ui/Tilstand';
 import { dagMåned, heltallProsent } from '@/lib/format';
-import { prosenter, spre } from '@/lib/prognoser';
+import { prosenter, spre, styrker, type Aktiv } from '@/lib/prognoser';
 import { LAG, lagNavn } from '@/lib/teams';
 import { useData } from '@/lib/use-data';
-import type { EloData, OppgjorData } from '@/types';
+import type { EloData, OppgjorData, Ratinger } from '@/types';
 import styles from './Modellen.module.css';
 
-type Lag = readonly [abbr: string, elo: number];
+type Lag = readonly [abbr: string, verdi: number];
 interface Par {
     home: string;
     away: string;
 }
 
-/** Alle lagene på én linje etter Elo. To av dem kan settes mot hverandre. */
-export function EloLinje() {
+/** Alle lagene på én linje etter styrke. To av dem kan settes mot hverandre. */
+export function Laglinje({ modell, ratinger }: { modell: Aktiv; ratinger: Ratinger | null }) {
     const elo = useData('elo');
     const oppgjor = useData('oppgjor');
     if (!elo.data || !oppgjor.data) {
@@ -31,22 +31,40 @@ export function EloLinje() {
             />
         );
     }
-    return <Linje elo={elo.data} oppgjor={oppgjor.data} />;
+    return <Linje elo={elo.data} oppgjor={oppgjor.data} modell={modell} ratinger={ratinger} />;
 }
 
-function Linje({ elo, oppgjor }: { elo: EloData; oppgjor: OppgjorData }) {
+function Linje({
+    elo,
+    oppgjor,
+    modell,
+    ratinger,
+}: {
+    elo: EloData;
+    oppgjor: OppgjorData;
+    modell: Aktiv;
+    ratinger: Ratinger | null;
+}) {
     const søk = useSearchParams();
-    const lag: Lag[] = Object.entries(elo.ratings)
+    // Filer fra før A7 har bare M1s sjanser, i `prob_ml_home`.
+    const felt: Aktiv = modell === 'M1' && harM1(oppgjor) ? 'M1' : 'A7';
+    const verdier = useMemo(
+        () => (modell === 'A7' ? styrker(oppgjor.matchups, 'A7') : elo.ratings),
+        [elo, oppgjor, modell],
+    );
+    const lag: Lag[] = Object.entries(verdier)
         .filter(([abbr]) => abbr in LAG)
         .sort((a, b) => a[1] - b[1]);
+    const vis = (v: number) => (modell === 'A7' ? heltallProsent(v) : String(Math.round(v)));
     const [par, setPar] = useState<Par>(() => fraAdressen(søk, lag));
 
     const velg = (abbr: string) => {
         if (abbr !== par.home && abbr !== par.away) setPar({ home: abbr, away: par.home });
     };
-    const sjanse = oppgjor.matchups[`${par.home}-${par.away}`]?.prob_ml_home;
-    const p = sjanse === undefined ? null : prosenter({ p_ml_home: sjanse });
-    const hjemmeVinner = sjanse !== undefined && sjanse >= 0.5;
+    const oppgjøret = oppgjor.matchups[`${par.home}-${par.away}`];
+    const sjanse = (felt === 'M1' ? oppgjøret?.prob_ml_home_m1 : oppgjøret?.prob_ml_home) ?? null;
+    const p = sjanse === null ? null : prosenter({ p_ml_home: sjanse });
+    const hjemmeVinner = sjanse !== null && sjanse >= 0.5;
 
     return (
         <section className={`kant ${styles.elo}`}>
@@ -68,14 +86,23 @@ function Linje({ elo, oppgjor }: { elo: EloData; oppgjor: OppgjorData }) {
                     <Knapp onClick={() => setPar({ home: par.away, away: par.home })}>Bytt hjemmelag</Knapp>
                 </div>
             </div>
-            <Vannrett lag={lag} par={par} velg={velg} />
-            <Loddrett lag={lag} par={par} velg={velg} />
+            <Vannrett lag={lag} par={par} velg={velg} vis={vis} />
+            <Loddrett lag={lag} par={par} velg={velg} vis={vis} />
             <p>
-                Elo-rating per {dagMåned(elo.meta.through)}. Klikk et lag for å sette det på hjemmebane, og et til for å
+                {modell === 'A7'
+                    ? `Sjansen mot resten av ligaen, snittet av hjemme og borte${
+                          ratinger ? `, per ${dagMåned(ratinger.through)}` : ''
+                      }.`
+                    : `Elo-rating per ${dagMåned(elo.meta.through)}.`}{' '}
+                Klikk et lag for å sette det på hjemmebane, og et til for å
                 bytte motstander.
             </p>
         </section>
     );
+}
+
+function harM1(oppgjor: OppgjorData): boolean {
+    return Object.values(oppgjor.matchups).some((o) => typeof o.prob_ml_home_m1 === 'number');
 }
 
 /** `?hjemme=BOS&borte=TOR`, ellers det beste laget hjemme mot det svakeste. */
@@ -97,9 +124,10 @@ interface Linjeprops {
     lag: readonly Lag[];
     par: Par;
     velg: (abbr: string) => void;
+    vis: (verdi: number) => string;
 }
 
-function Vannrett({ lag, par, velg }: Linjeprops) {
+function Vannrett({ lag, par, velg, vis }: Linjeprops) {
     const n = lag.length;
     const lav = lag[0]?.[1] ?? 0;
     const høy = lag[n - 1]?.[1] ?? 1;
@@ -130,14 +158,14 @@ function Vannrett({ lag, par, velg }: Linjeprops) {
                             key={k}
                             type="button"
                             onClick={() => velg(k)}
-                            title={`${lagNavn(k)}, ${Math.round(r)}`}
-                            aria-label={`${lagNavn(k)}, Elo ${Math.round(r)}`}
+                            title={`${lagNavn(k)}, ${vis(r)}`}
+                            aria-label={`${lagNavn(k)}, ${vis(r)}`}
                             aria-pressed={valgt}
                             className={`${styles.lag} ${stor ? styles.stor : ''}`}
                             style={{ left: `${x[i].toFixed(2)}%` }}
                         >
                             <span>{k}</span>
-                            <span className={styles.rating}>{stor || valgt ? Math.round(r) : ''}</span>
+                            <span className={styles.rating}>{stor || valgt ? vis(r) : ''}</span>
                         </button>
                     );
                 })}
@@ -148,7 +176,7 @@ function Vannrett({ lag, par, velg }: Linjeprops) {
 
 const HØYDE = 1060;
 
-function Loddrett({ lag, par, velg }: Linjeprops) {
+function Loddrett({ lag, par, velg, vis }: Linjeprops) {
     const rader = [...lag].reverse();
     const n = rader.length;
     const høy = rader[0]?.[1] ?? 1;
@@ -173,13 +201,13 @@ function Loddrett({ lag, par, velg }: Linjeprops) {
                     key={k}
                     type="button"
                     onClick={() => velg(k)}
-                    aria-label={`${lagNavn(k)}, Elo ${Math.round(r)}`}
+                    aria-label={`${lagNavn(k)}, ${vis(r)}`}
                     aria-pressed={k === par.home || k === par.away}
                     className={`${styles.lagLoddrett} ${erStor(i, n) ? styles.stor : ''}`}
                     style={{ top: y[i] - radhøyde(i) / 2, height: radhøyde(i) }}
                 >
                     <span>{k}</span>
-                    <span className={styles.rating}>{Math.round(r)}</span>
+                    <span className={styles.rating}>{vis(r)}</span>
                 </button>
             ))}
         </div>

@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from live.live_feature_builder import build_live_features, local_game_date
 from live.nt_odds import get_nhl_matches_range
 from live.nhl_api import get_scoreboard, regular_season_games_played
-from utils.model_utils import load_model
+from utils.frozen_model import PRODUCTION, load_model
 from utils.seasons import season_of  # noqa: F401  (re-eksport: bet_tracker.season_of)
 from utils.team_alias import to_canonical, to_display
 from utils.value_utils import (
@@ -41,7 +41,6 @@ BASE_DIR = Path(__file__).resolve().parent
 BET_HISTORY_PATH = BASE_DIR / "data" / "bet_history.csv"
 BET_BELOW_THRESHOLD_PATH = BASE_DIR / "data" / "bet_below_threshold.csv"
 BET_SHADOW_PATH = BASE_DIR / "data" / "bet_shadow.csv"
-MODEL_PATH = BASE_DIR / "models" / "nhl_model.pkl"
 DEFAULT_STAKE = 100.0
 DEFAULT_MIN_VALUE = float(os.environ.get("NHL_VALUE_MIN", "0.15"))
 _MAX_ODDS_RAW = os.environ.get("NHL_MAX_ODDS")
@@ -149,6 +148,8 @@ BET_FIELDS = [
     # og kolonnerekkefølgen for de historiske feltene står urørt.
     *OUTCOME_FIELDS,
     *CLOSING_FIELDS,
+    # Modellen som ga sannsynlighetene (A7). Tom på rader fra før kolonnen kom.
+    "model",
 ]
 
 
@@ -222,6 +223,7 @@ def _read_csv(path: Path) -> List[Dict[str, Any]]:
             for field in (*OUTCOME_FIELDS, *CLOSING_ODDS_FIELDS):
                 row[field] = round_optional(row.get(field), 5)
             row["close_odds_at"] = row.get("close_odds_at") or ""
+            row["model"] = row.get("model") or ""
             row["stake"] = float(row.get("stake") or 0.0)
             row["odds"] = float(row.get("odds") or 0.0)
             row["model_prob"] = float(row.get("model_prob") or 0.0)
@@ -514,7 +516,7 @@ def _build_value_report(days: int = 1) -> List[Dict[str, Any]]:
     Lager et value-report tilsvarende /value-report endepunktet.
     Returnerer liste med dicts for enkel serialisering.
     """
-    model = load_model(str(MODEL_PATH))
+    model = load_model()
     games = get_nhl_matches_range(days)
     report: List[Dict[str, Any]] = []
 
@@ -588,6 +590,7 @@ def _build_value_report(days: int = 1) -> List[Dict[str, Any]]:
             "away": game.get("away"),
             "home_abbr": home_abbr,
             "away_abbr": away_abbr,
+            "model": getattr(model, "code", ""),
             "odds_home": odds_home,
             "odds_draw": odds_draw,
             "odds_away": odds_away,
@@ -696,6 +699,8 @@ def _build_bet_entry(
         # Fylles av record_closing_odds.py rett før kampstart.
         **{field: None for field in CLOSING_ODDS_FIELDS},
         "close_odds_at": "",
+        # Rapporter sendt inn fra frontend (API-modus) er alltid regnet av modellen i bruk.
+        "model": game.get("model") or PRODUCTION,
     }
 
 

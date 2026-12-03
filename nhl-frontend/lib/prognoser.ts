@@ -3,7 +3,17 @@
  * sendes inn. Testes av `lib/prognoser.test.mjs`.
  */
 
-import type { KampDag, Prognose, Regnestykke, Side, Spill } from '@/types';
+import type {
+    EloRegnestykke,
+    KampDag,
+    Modell,
+    Modellbytte,
+    OppgjorData,
+    Prognose,
+    Regnestykke,
+    Side,
+    Spill,
+} from '@/types';
 
 const TIME = 3_600_000;
 
@@ -135,6 +145,55 @@ export function filtrer(rader: readonly Prognose[], filter: Filter): Prognose[] 
 /** Kampene til ett lag, i samme rekkefølge som inn. */
 export function kampeneTil(rader: readonly Prognose[], lag: string): Prognose[] {
     return rader.filter((r) => r.home === lag || r.away === lag);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modellene                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const MODELLNAVN: Record<Modell, string> = { A7: 'Mål og skudd', M1: 'Elo', RF: 'Random Forest' };
+
+/** Modellene som regner på kommende kamper. */
+export type Aktiv = 'A7' | 'M1';
+
+/**
+ * Kampen slik `modell` ser den, eller `null` når den ikke har regnet på den.
+ * I filer fra før A7 er prognosen M1s.
+ */
+export function settFra(p: Prognose, modell: Aktiv): Prognose | null {
+    if ((p.model ?? 'M1') === modell) return p;
+    if (modell === 'A7' || p.p_ml_home_m1 === null || p.p_ml_home_m1 === undefined) return null;
+    return {
+        ...p,
+        p_ml_home: p.p_ml_home_m1,
+        pick: p.p_ml_home_m1 >= 0.5 ? 'home' : 'away',
+        steps: p.steps_m1 ?? null,
+    };
+}
+
+/** Sjansen hvert lag har mot resten av ligaen: snittet av alle oppgjør, hjemme og borte. */
+export function styrker(oppgjor: OppgjorData['matchups'], modell: Aktiv): Record<string, number> {
+    const sum: Record<string, [number, number]> = {};
+    const tell = (lag: string, p: number) => {
+        const s = (sum[lag] ??= [0, 0]);
+        s[0] += p;
+        s[1] += 1;
+    };
+    for (const [par, o] of Object.entries(oppgjor)) {
+        const p = modell === 'M1' ? o.prob_ml_home_m1 : o.prob_ml_home;
+        if (p === null || p === undefined) continue;
+        const [home, away] = par.split('-');
+        tell(home, p);
+        tell(away, 1 - p);
+    }
+    return Object.fromEntries(Object.entries(sum).map(([lag, [s, n]]) => [lag, s / n]));
+}
+
+/** Antall kamper før hvert modellbytte, for bytter midt i rekka. */
+export function bytteIndekser(rader: readonly Prognose[], bytter: readonly Modellbytte[]): number[] {
+    return bytter
+        .map((b) => rader.findIndex((r) => r.date >= b.date))
+        .filter((i) => i > 0);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -292,19 +351,37 @@ export interface Steg {
     endring: number;
 }
 
+/** Stegene som handler om hvor gode lagene er, med tallet bak. */
+function styrke(r: Regnestykke | EloRegnestykke, fortegn: 1 | -1): [string, number][] {
+    if ('elo' in r) {
+        const elo = Math.round(fortegn * r.elo_diff);
+        return [[elo ? `${Math.abs(elo)} ${elo > 0 ? 'mer' : 'mindre'} i Elo` : 'Like i Elo', r.elo]];
+    }
+    const tall = (x: number) => x.toFixed(1).replace('.', ',');
+    const mål = Math.round(fortegn * r.goals_diff * 10);
+    const skudd = Math.round(fortegn * r.shots_diff);
+    return [
+        [mål ? `${tall(Math.abs(mål) / 10)} mål ${mål > 0 ? 'bedre' : 'svakere'}` : 'Like på mål', r.goals],
+        [skudd ? `${Math.abs(skudd)} pp ${skudd > 0 ? 'mer' : 'mindre'} av skuddene` : 'Like på skudd', r.shots],
+    ];
+}
+
 /**
  * Regnestykket sett fra laget på `side`: fra 50 til prosenten på forsiden.
  * Rundes som `prosenter`, så summen alltid går opp.
  */
-export function regnestykke(r: Regnestykke, side: Side, navn: { home: string; away: string }): Steg[] {
+export function regnestykke(
+    r: Regnestykke | EloRegnestykke,
+    side: Side,
+    navn: { home: string; away: string },
+): Steg[] {
     const hjemme = side === 'home';
     const pst = (p: number) => (hjemme ? Math.round(p * 100) : 100 - Math.round(p * 100));
-    const elo = Math.round(hjemme ? r.elo_diff : -r.elo_diff);
     const slitne = [r.home_b2b && navn.home, r.away_b2b && navn.away].filter(Boolean);
     const nivåer: [string, number][] = [
         ['To like lag', 50],
         [hjemme ? 'Spiller hjemme' : 'Spiller borte', pst(r.home)],
-        [elo ? `${Math.abs(elo)} ${elo > 0 ? 'mer' : 'mindre'} i Elo` : 'Like i Elo', pst(r.elo)],
+        ...styrke(r, hjemme ? 1 : -1).map(([tekst, p]): [string, number] => [tekst, pst(p)]),
         [
             slitne.length === 2 ? 'Begge spilte i går' : slitne.length ? `${slitne[0]} spilte i går` : 'Ingen spilte i går',
             pst(r.rest),

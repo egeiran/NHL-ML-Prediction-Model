@@ -8,6 +8,12 @@ data/.team_cache/
 !data/bet_history.csv
 # Elo-ratings holdes i git så live-prediksjon alltid har ferske tall.
 !models/elo_ratings.json
+# Modellene og ratingene bak dem: frosne koeffisienter, tall per lag og
+# backtesten. Ingen rådata fra NHL.
+!models/a7_model.json
+!models/a7_ratings.json
+!models/a7_backtest.json
+!models/m1_model.json
 # Når prognoseloggen sist ble ført; dagsjobben committer den.
 !data/predictions_run.json
 

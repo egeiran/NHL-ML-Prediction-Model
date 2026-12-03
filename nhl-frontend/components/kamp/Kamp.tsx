@@ -7,11 +7,11 @@ import { Hero } from '@/components/ui/Hero';
 import { Prikk } from '@/components/ui/Prikk';
 import { Tilstand } from '@/components/ui/Tilstand';
 import { Valgrad } from '@/components/ui/Valgrad';
-import { dagMåned, klokke, kveldEtikett } from '@/lib/format';
-import { favoritt, kampeneTil, lagPåSide, nesteKveld, traff } from '@/lib/prognoser';
+import { dagMåned, klokke, kveldEtikett, nf, sgnRaw } from '@/lib/format';
+import { favoritt, kampeneTil, lagPåSide, nesteKveld, settFra, traff } from '@/lib/prognoser';
 import { LAG, lagNavn } from '@/lib/teams';
 import { useData } from '@/lib/use-data';
-import type { EloData, Prognose, Side } from '@/types';
+import type { EloData, Prognose, Ratinger, Side } from '@/types';
 import styles from './Kamp.module.css';
 
 /** Kampanalysen: `/kamp?id=2026020446`. Uten id vises kveldens første kamp. */
@@ -64,8 +64,10 @@ export function Kamp() {
             </div>
             {kamp.winner ? <Fasit kamp={kamp} vinner={kamp.winner} /> : <Svar kamp={kamp} />}
             <Etter60 kamp={kamp} />
-            {/* Ratingen er dagens, så den vises ikke på en ferdig kamp. */}
-            {elo.data && !kamp.final ? <Styrke kamp={kamp} elo={elo.data} /> : null}
+            {/* Ratingene er dagens, så de vises ikke på en ferdig kamp. */}
+            {kamp.final ? null : (
+                <Styrke kamp={kamp} ratinger={kamp.model === 'A7' ? (data.ratings ?? null) : null} elo={elo.data} />
+            )}
             <Lagtreff kamp={kamp} rader={data.rows} />
         </>
     );
@@ -76,6 +78,8 @@ function Fasit({ kamp, vinner }: { kamp: Prognose; vinner: Side }) {
     const f = favoritt(kamp);
     const [vant, tapte] =
         vinner === 'home' ? [kamp.home_goals, kamp.away_goals] : [kamp.away_goals, kamp.home_goals];
+    const m1 = kamp.model === 'A7' ? settFra(kamp, 'M1') : null;
+    const gammel = m1 && favoritt(m1);
     const ekstra =
         kamp.decided_in === 'OT' ? ' på overtid' : kamp.decided_in === 'SO' ? ' på straffer' : '';
     return (
@@ -84,7 +88,9 @@ function Fasit({ kamp, vinner }: { kamp: Prognose; vinner: Side }) {
             stort={`${f.lag} ${f.prosent} %`}
             tekst={`${lagNavn(kamp.home)} hjemme mot ${lagNavn(kamp.away)}, ${kveldEtikett(kamp.start_time)}${
                 ekstra ? `, avgjort${ekstra}` : ''
-            }. Modellen ga ${lagNavn(f.lag)} ${f.prosent} %, og ${traff(kamp) ? 'traff' : 'bommet'}.`}
+            }. Modellen ga ${lagNavn(f.lag)} ${f.prosent} %, og ${traff(kamp) ? 'traff' : 'bommet'}.${
+                gammel ? ` Forrige modell, Elo, ga ${lagNavn(gammel.lag)} ${gammel.prosent} %.` : ''
+            }`}
         />
     );
 }
@@ -151,33 +157,79 @@ function iGår(k: Prognose): string | null {
     return 'Ingen av lagene spilte i går.';
 }
 
-function Styrke({ kamp, elo }: { kamp: Prognose; elo: EloData }) {
-    const lag = Object.entries(elo.ratings).filter(([k]) => k in LAG);
-    const verdier = lag.map(([, r]) => r);
-    const lav = Math.min(...verdier);
-    const høy = Math.max(...verdier);
-    const x = (r: number) => ((r - lav) / (høy - lav || 1)) * 1000;
-    const home = elo.ratings[kamp.home];
-    const away = elo.ratings[kamp.away];
-    if (home === undefined || away === undefined) return null;
+/** Lagene på modellens to ratinger, eller på Elo i filer fra før A7. */
+function Styrke({ kamp, ratinger, elo }: { kamp: Prognose; ratinger: Ratinger | null; elo: EloData | null }) {
+    const mål = (v: number) => `${sgnRaw(v, 1)}`;
+    const skudd = (v: number) => `${nf(50 + v, 0)} %`;
+    const m1 = kamp.model === 'A7' ? settFra(kamp, 'M1') : null;
+    const f = m1 && favoritt(m1);
+    if (!ratinger && !elo) return null;
     return (
         <section className={`kant ${styles.styrke}`}>
-            <div className={styles.styrkeTopp}>
-                <h2 className="bred h3">
-                    Elo {Math.round(home)} mot {Math.round(away)}
-                </h2>
-                <span>{iGår(kamp)}</span>
-            </div>
+            {ratinger ? (
+                <>
+                    <Akse
+                        tittel="Mål per kamp"
+                        kamp={kamp}
+                        verdier={Object.entries(ratinger.teams).map(([k, t]) => [k, t.goals])}
+                        vis={mål}
+                    />
+                    <Akse
+                        tittel="Andel av skuddene"
+                        kamp={kamp}
+                        verdier={Object.entries(ratinger.teams).map(([k, t]) => [k, t.shots])}
+                        vis={skudd}
+                    />
+                </>
+            ) : elo ? (
+                <Akse
+                    tittel="Elo"
+                    kamp={kamp}
+                    verdier={Object.entries(elo.ratings).filter(([k]) => k in LAG)}
+                    vis={(v) => String(Math.round(v))}
+                />
+            ) : null}
+            <p>
+                {iGår(kamp)} {ratinger ? 'Målforskjell og skudd er justert for motstanderne.' : null}
+                {f ? ` Forrige modell, Elo, gir ${lagNavn(f.lag)} ${f.prosent} %.` : null}
+            </p>
+        </section>
+    );
+}
+
+function Akse({
+    tittel,
+    kamp,
+    verdier,
+    vis,
+}: {
+    tittel: string;
+    kamp: Prognose;
+    verdier: readonly (readonly [string, number])[];
+    vis: (v: number) => string;
+}) {
+    const alle = verdier.map(([, v]) => v);
+    const lav = Math.min(...alle);
+    const høy = Math.max(...alle);
+    const x = (v: number) => ((v - lav) / (høy - lav || 1)) * 1000;
+    const home = verdier.find(([k]) => k === kamp.home)?.[1];
+    const away = verdier.find(([k]) => k === kamp.away)?.[1];
+    if (home === undefined || away === undefined) return null;
+    return (
+        <div className={styles.akse}>
+            <h2 className="bred h3">
+                {tittel}: {vis(home)} mot {vis(away)}
+            </h2>
             <div className={styles.elolinje} aria-hidden="true">
                 <svg viewBox="0 0 1000 80" preserveAspectRatio="none">
                     <path className={styles.akselinje} d="M0 40H1000" />
-                    <path className={styles.strek} d={lag.map(([, r]) => `M${x(r).toFixed(1)} 22V58`).join('')} />
+                    <path className={styles.strek} d={alle.map((v) => `M${x(v).toFixed(1)} 22V58`).join('')} />
                     <path className={styles.valgt} d={`M${x(home)} 12V68M${x(away)} 12V68`} />
                 </svg>
                 <span style={{ left: `${x(home) / 10}%` }}>{kamp.home}</span>
                 <span style={{ left: `${x(away) / 10}%` }}>{kamp.away}</span>
             </div>
-        </section>
+        </div>
     );
 }
 

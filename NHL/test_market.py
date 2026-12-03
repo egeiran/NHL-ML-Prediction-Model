@@ -413,6 +413,62 @@ def test_strategy_decides_each_game_once_within_horizon():
     assert len(nxt) == 1 and nxt[0]["skip_reason"] == "no_sharp" and len(rows) == 2
 
 
+def test_strategy_uses_the_q_of_the_model_behind_the_row():
+    """Et spill lagt inn av M1 før byttet, får M1s q. Valget av spill er det samme uansett."""
+    import bet_tracker as bt
+    import market_shadow
+    import strategy_ml as s
+    from utils.value_utils import ml_from_three_way, ot_home_share
+
+    saved = bt.load_history, bt.load_shadow
+    base = {"event_id": "BOS-MIN-2026-11-15", "date": "2026-11-15", "home_abbr": "BOS", "away_abbr": "MIN",
+            "start_time": "2026-11-15T00:00:00Z", "created_at": "2026-11-14T08:00:00",
+            "model_home_win": 0.4, "model_draw": 0.24, "model_away_win": 0.36}
+    key = _nt_record()["key"]
+    meta = {"M1": {"ot_home": {"intercept": -0.4, "slope": 0.0}}, "A7": {"ot_home": {"intercept": 0.4, "slope": 0.0}}}
+    seen = {}
+    try:
+        for logged, code in (("", "M1"), ("A7", "A7")):
+            bt.load_history = lambda m=logged: [{**base, "model": m}]
+            bt.load_shadow = lambda: []
+            model_rows = market_shadow._model_rows()
+            assert {r["model"] for r in model_rows.values()} == {code}
+            rows_by_key = {key: next(iter(model_rows.values()))}
+            row = s.decide_new([], [_nt_record()], {key: _match()}, NOW, model_rows=rows_by_key, model_meta=meta)[0]
+            q = ot_home_share(0.4, 0.36, meta[code])
+            assert row["model"] == code and row["p_model_ml_home"] == ml_from_three_way(0.4, 0.24, 0.36, q)[0]
+            seen[code] = row
+    finally:
+        bt.load_history, bt.load_shadow = saved
+    apart = {k for k in s.FIELDS if seen["M1"][k] != seen["A7"][k]}
+    assert apart == {"model", "p_model_ml_home"}, "modellen styrer ikke spillet"
+    blind = s.decide_new([], [_nt_record()], {key: _match()}, NOW)[0]
+    assert not blind["model"] and blind["p_model_ml_home"] is None and blind["selection"] == seen["A7"]["selection"]
+    assert set(market_shadow._model_meta()) == {"M1", "A7"}
+
+
+def test_strategy_log_from_before_the_model_column():
+    import strategy_ml as s
+
+    tmp = Path(tempfile.mkdtemp(prefix="strategy-old-"))
+    try:
+        path = tmp / "strategy_ml.csv"
+        rows = []
+        s.decide_new(rows, [_nt_record()], {"BOS-MIN-2026-11-15": _match()}, NOW)
+        s.save(rows, path)
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].split(",")[-1] == "model"
+        old = "\n".join(x.rsplit(",", 1)[0] for x in lines) + "\n"
+        path.write_text(old, encoding="utf-8")
+        loaded = s.load(path)
+        assert loaded[0]["model"] == "" and s.summarize(loaded) == s.summarize(rows)
+        s.save(loaded, path)
+        assert [x.rsplit(",", 1)[0] for x in path.read_text(encoding="utf-8").splitlines()] == old.splitlines()
+        assert "model" not in s.EXPORT_FIELDS
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_strategy_settlement_and_clv():
     import strategy_ml as s
     from utils import odds_log
@@ -679,6 +735,7 @@ def test_bet_fields_are_frozen():
         "implied_home_prob", "implied_draw_prob", "implied_away_prob",
         "value_home", "value_draw", "value_away",
         "close_odds_home", "close_odds_draw", "close_odds_away", "close_odds_at",
+        "model",  # fra A7: hvem som regnet sannsynlighetene, tom på eldre rader
     ], bt.BET_FIELDS
     assert bt.season_of("2026-07-01") == "2026-27", "season_of re-eksporteres fra utils.seasons"
 
@@ -696,6 +753,8 @@ def main() -> int:
         ("ml_from_three_way", test_moneyline_from_three_way),
         ("strategy_needs_sharp", test_strategy_bets_only_with_a_sharp_price),
         ("strategy_once_per_game", test_strategy_decides_each_game_once_within_horizon),
+        ("strategy_model_q", test_strategy_uses_the_q_of_the_model_behind_the_row),
+        ("strategy_old_log", test_strategy_log_from_before_the_model_column),
         ("strategy_settlement", test_strategy_settlement_and_clv),
         ("strategy_summary", test_strategy_summary_and_promotion),
         ("strategy_csv", test_strategy_csv_round_trip),

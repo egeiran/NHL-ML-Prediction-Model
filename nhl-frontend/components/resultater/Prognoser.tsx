@@ -8,6 +8,7 @@ import { Valgrad } from '@/components/ui/Valgrad';
 import { dagMåned, ds, kveldEtikett, nf } from '@/lib/format';
 import {
     andel,
+    bytteIndekser,
     favoritt,
     filtrer,
     forlop,
@@ -21,7 +22,7 @@ import {
     type Filter,
 } from '@/lib/prognoser';
 import { useData } from '@/lib/use-data';
-import type { Prognose, TreffData } from '@/types';
+import type { Modellbytte, Prognose, TreffData } from '@/types';
 import { resultat } from './resultat';
 import styles from './Resultater.module.css';
 
@@ -59,7 +60,7 @@ export function Prognoser({ bryter }: { bryter: ReactNode }) {
         <>
             <SisteKveld rader={rows} treff={treff.data} />
             {bryter}
-            <Sesongen rader={sammenlignbare(rows)} />
+            <Sesongen rader={sammenlignbare(rows)} bytter={treff.data.model_changes ?? []} />
             <Liste rader={rows} treff={treff.data} sesong={season} />
         </>
     );
@@ -114,7 +115,7 @@ const SERIER = [
     { nøkkel: 'home', navn: 'Hjemmelaget', klasse: styles.hjemme },
 ] as const;
 
-function Sesongen({ rader }: { rader: readonly Prognose[] }) {
+function Sesongen({ rader, bytter }: { rader: readonly Prognose[]; bytter: readonly Modellbytte[] }) {
     const n = rader.length;
     const f = useMemo(() => forlop(rader), [rader]);
     const [kamp, setKamp] = useState(n);
@@ -126,7 +127,9 @@ function Sesongen({ rader }: { rader: readonly Prognose[] }) {
     const y = (v: number) => 100 - ((v - min) / (maks - min)) * 100;
     const streker: number[] = [];
     for (let v = Math.ceil((min + 1) / 10) * 10; v < maks; v += 10) streker.push(v);
-    const x = ((i + 1 - START) / (n - START)) * 1000;
+    const xFor = (kamp: number) => ((kamp - START) / (n - START)) * 1000;
+    const x = xFor(i + 1);
+    const byttet = bytteIndekser(rader, bytter).filter((k) => k > START);
 
     return (
         <section aria-label="Sesongen" className={styles.sesong}>
@@ -176,6 +179,9 @@ function Sesongen({ rader }: { rader: readonly Prognose[] }) {
                             )}
                         />
                     ))}
+                    {byttet.map((k) => (
+                        <path key={k} className={styles.bytte} d={`M${xFor(k).toFixed(1)} 0V400`} />
+                    ))}
                     {i + 1 < n ? <path className={styles.markør} d={`M${x.toFixed(1)} 0V400`} /> : null}
                 </svg>
                 {streker.map((v) => (
@@ -186,6 +192,12 @@ function Sesongen({ rader }: { rader: readonly Prognose[] }) {
             </div>
             <p className={`kant ${styles.kurvenote}`}>
                 Andel riktige vinnere fra kamp {START}, i kampene der Norsk Tipping hadde en favoritt. Skalaen går fra {min} til {maks} %.
+                {byttet.length
+                    ? ` Stiplet der modellen ble byttet: ${bytter
+                          .filter((b) => byttet.includes(rader.findIndex((r) => r.date >= b.date)))
+                          .map((b) => dagMåned(b.date))
+                          .join(' og ')}.`
+                    : ''}
             </p>
             <label className={`kant ${styles.skyver}`}>
                 Etter kamp

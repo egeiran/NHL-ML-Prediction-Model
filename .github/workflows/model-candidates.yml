@@ -1,14 +1,13 @@
 name: Model Candidates
 
-# Full walk-forward-sammenligning av modellkandidatene (evaluate_models.py):
-# game.csv + NHL-APIet, Elo-tuning og MoneyPuck-features (xG, skudd, GSAx).
-# Skriver docs/model_eval.md og nhl-frontend/public/data/backtest.json.
-# Tung (~3 min + 128 MB nedlasting), derfor
-# månedlig og på forespørsel – ikke på hver push.
+# Full walk-forward-sammenligning av kandidatene mot M1 (evaluate_models.py):
+# game.csv + NHL-APIet og Elo-tuning. Skriver docs/model_eval.md og
+# nhl-frontend/public/data/backtest.json. Månedlig og på forespørsel – ikke på
+# hver push.
 #
-# MoneyPuck-data er fri for ikke-kommersiell bruk med kreditering
-# (https://moneypuck.com/data.htm). Fila caches per uke, så manuelle
-# kjøringer samme uke ikke laster ned på nytt.
+# A7, modellen i bruk, regnes ikke her: den trenger lagtall per kamp fra 2010, og
+# de ligger ikke i repoet. Tallene leses fra NHL/models/a7_backtest.json, som er
+# frosset av train_a7.py ved den årlige treningen. MoneyPuck er ikke med lenger.
 
 on:
   schedule:
@@ -40,36 +39,12 @@ jobs:
           pip install --upgrade pip
           pip install -r NHL/requirements-api.txt
 
-      - name: Week key
-        id: week
-        run: echo "key=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache MoneyPuck data
-        uses: actions/cache@v4
-        with:
-          path: /tmp/moneypuck
-          key: moneypuck-${{ steps.week.outputs.key }}
-
-      - name: Download MoneyPuck team game data
-        run: |
-          mkdir -p /tmp/moneypuck
-          if [ ! -s /tmp/moneypuck/all_teams.csv ]; then
-            curl -sSfL --max-filesize 400000000 -o /tmp/moneypuck/all_teams.csv \
-              "https://moneypuck.com/moneypuck/playerData/careers/gameByGame/all_teams.csv" \
-              || { echo "::warning::MoneyPuck utilgjengelig – kjører uten M5."; rm -f /tmp/moneypuck/all_teams.csv; }
-          fi
-
       - name: Evaluate model candidates
         working-directory: NHL
         env:
           # Treffprosent og kalibrering på /modellen. Bare denne jobben skriver fila.
           SITE_JSON: ../nhl-frontend/public/data/backtest.json
-        run: |
-          if [ -s /tmp/moneypuck/all_teams.csv ]; then
-            python evaluate_models.py --with-api --moneypuck /tmp/moneypuck/all_teams.csv --site-json "$SITE_JSON"
-          else
-            python evaluate_models.py --with-api --site-json "$SITE_JSON"
-          fi
+        run: python evaluate_models.py --with-api --site-json "$SITE_JSON"
 
       - name: Commit report
         if: github.ref == 'refs/heads/main'

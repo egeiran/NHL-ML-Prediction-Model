@@ -1,10 +1,10 @@
 # predict_with_odds.py
 from live.nt_odds import get_nhl_matches_range
 from live.live_feature_builder import build_live_features, local_game_date
-from utils.model_utils import load_model
+from utils.frozen_model import load_model
 from utils.value_utils import adjust_three_way_probs, expected_value, implied_probability
 
-MODEL_PATH = "models/nhl_model.pkl"
+
 def normalize_probs(*probs):
     """Sørger for at summen blir 1."""
     clean = [p if p is not None else 0.0 for p in probs]
@@ -43,7 +43,7 @@ def predict_match(model, home_abbr, away_abbr, game_date=None):
 
 
 def make_report(days=3):
-    model = load_model(MODEL_PATH)
+    model = load_model()
 
     games = get_nhl_matches_range(days)
     if not games:

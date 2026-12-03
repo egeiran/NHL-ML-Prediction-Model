@@ -1,40 +1,43 @@
 # train_model.py
 """
-Trener produksjonsmodellen: multinomisk logistisk regresjon på Elo-differanse
-og back-to-back, på grunnseriekamper fra 2005/06 og fram til i dag.
+Trener M1 (Elo og back-to-back) og fryser den i models/m1_model.json. M1 var
+produksjonsmodellen fra 18. oktober 2026 til A7 tok over, og regnes fortsatt
+ved siden av den (predictions_log.py). A7 trenes av train_a7.py.
 
 Data: game.csv (2000–2020) skjøtet med ferdigspilte grunnseriekamper fra
 NHL-APIet (2020/21 og framover). Elo bygges over hele historikken fra 2000, så
 ratingene er innkjørt når treningsvinduet starter. Treningen starter i 2005/06:
-før det fantes uavgjort, og OT/SO-klassen betydde noe annet.
+før det fantes uavgjort, og OT/SO-klassen betydde noe annet. Siste sesong er
+siste komplette, som i A7, så de to er like ferske.
 
 Først rapporteres en ærlig kronologisk test – trent på alt før siste komplette
-sesong, testet på den. Deretter trenes den endelige modellen på alt og lagres
-sammen med ferske Elo-ratings.
+sesong, testet på den. Deretter trenes den endelige modellen og fryses.
 
 Miljøvariabler:
-  NHL_TRAIN_SKIP_API=1     bare game.csv (lokal test uten nettverk). Elo-ratingene
-                           skrives da ikke, siden de ville stått på 2020.
+  NHL_TRAIN_SKIP_API=1     bare game.csv (lokal test uten nettverk)
+  NHL_TRAIN_GAMES          games.pkl fra train_a7.py --lag-games, i stedet for APIet
   NHL_TRAIN_UNTIL_SEASON   siste sesong som tas med, f.eks. 20242025 når
                            2025/26 skal backtestes uten lekkasje.
+  NHL_TRAIN_OUT            skriv modellen hit i stedet. Uten den lagres ingenting
+                           når SKIP_API eller UNTIL_SEASON er satt: en modell
+                           trent på et utsnitt skal ikke bli M1.
 """
 from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import log_loss
 
-from utils.elo import EloConfig, save_ratings
+from utils import frozen_model
+from utils.elo import EloConfig
 from utils.feature_engineering import get_feature_columns
 from utils.game_history import build_feature_history, load_games
-from utils.model_utils import (
-    get_feature_importances,
-    save_model,
-    train_outcome_model,
-)
+from utils.model_utils import get_feature_importances, train_outcome_model
 
 FIRST_TRAIN_SEASON = 20052006
 # 3-mot-3 i OT fra 2015/16. Før det var OT 4-mot-4 og langt flere kamper gikk
@@ -46,12 +49,15 @@ MIN_API_GAMES = 1000
 LABELS = ["Hjemmeseier", "OT/SO", "Borteseier"]
 
 
+def complete_seasons(frame) -> list:
+    """Komplette sesonger har 1 230–1 312 kamper (868 i koronasesongen). Den pågående har færre."""
+    counts = frame["season"].value_counts()
+    return sorted(int(s) for s, n in counts.items() if n >= 800)
+
+
 def chronological_report(frame, feature_cols) -> dict:
     """Trener på alt før siste komplette sesong og tester på den."""
-    # En komplett sesong har 1 230–1 312 kamper (868 i koronasesongen). Den
-    # pågående sesongen har færre og hoppes over som test.
-    counts = frame["season"].value_counts()
-    complete = sorted(int(s) for s, n in counts.items() if n >= 800)
+    complete = complete_seasons(frame)
     if len(complete) < 2:
         print("For få sesonger til en kronologisk test.")
         return {}
@@ -86,8 +92,7 @@ def fit_ot_home_share(model, frame, feature_cols) -> dict:
     """
     q = P(hjemmelaget vinner | OT/SO), logistisk på s = log(pH / pA) fra
     3-veis-modellen. Gir P(vinner inkl. overtid) = pH + pOT · q (se
-    utils/value_utils.ml_from_three_way). Lagres i modellmetadata, så
-    MODEL_VERSION og feature-settet er uendret.
+    utils/value_utils.ml_from_three_way). Lagres i modellfila.
     """
     from sklearn.linear_model import LogisticRegression
 
@@ -115,78 +120,74 @@ def fit_ot_home_share(model, frame, feature_cols) -> dict:
     return params
 
 
+def out_path(env=os.environ) -> Optional[Path]:
+    """Hvor modellen skal lagres, eller None når den ikke skal det."""
+    out = env.get("NHL_TRAIN_OUT", "").strip()
+    if out:
+        return Path(out)
+    if env.get("NHL_TRAIN_SKIP_API") == "1" or env.get("NHL_TRAIN_UNTIL_SEASON", "").strip():
+        return None
+    return frozen_model.MODEL_FILES["M1"]
+
+
 def main() -> int:
     skip_api = os.environ.get("NHL_TRAIN_SKIP_API") == "1"
+    games_path = os.environ.get("NHL_TRAIN_GAMES", "").strip()
     until_raw = os.environ.get("NHL_TRAIN_UNTIL_SEASON", "").strip()
     until_season = int(until_raw) if until_raw else None
 
-    print("Loading games (game.csv + NHL API)...")
-    try:
-        games, n_api = load_games(
-            include_api=not skip_api,
-            until_season=until_season,
-            min_api_games=0 if skip_api else MIN_API_GAMES,
-        )
-    except RuntimeError as exc:
-        print(f"[FEIL] {exc}")
-        return 1
+    if games_path:
+        games, n_api = pd.read_pickle(games_path), 0
+        if until_season is not None:
+            games = games[games["season"] <= until_season].reset_index(drop=True)
+        print(f"Loading games from {games_path}...")
+    else:
+        print("Loading games (game.csv + NHL API)...")
+        try:
+            games, n_api = load_games(
+                include_api=not skip_api,
+                until_season=until_season,
+                min_api_games=0 if skip_api else MIN_API_GAMES,
+            )
+        except RuntimeError as exc:
+            print(f"[FEIL] {exc}")
+            return 1
 
     print("Computing Elo + back-to-back (chronological, no leakage)...")
-    elo_config = EloConfig()
-    frame, ratings, last_season = build_feature_history(games, elo_config)
+    frame, _, _ = build_feature_history(games, EloConfig())
     frame = frame[frame["season"] >= FIRST_TRAIN_SEASON].reset_index(drop=True)
     feature_cols = get_feature_columns()
-    print(
-        f"Training rows: {len(frame)} "
-        f"({frame['season'].min()}–{frame['season'].max()}), features: {feature_cols}"
-    )
-
     report = chronological_report(frame, feature_cols)
 
-    print("\nTraining final model on all seasons...")
-    model = train_outcome_model(
-        frame[feature_cols],
-        frame["outcome_code"],
-        metadata={
-            "n_games": int(len(frame)),
-            "n_api_games": int(n_api),
-            "first_season": int(frame["season"].min()),
-            "last_season": int(frame["season"].max()),
-            "through": frame["date"].max().strftime("%Y-%m-%d"),
-            **report,
-        },
+    frame = frame[frame["season"] <= complete_seasons(frame)[-1]]
+    print(
+        f"\nTraining rows: {len(frame)} "
+        f"({frame['season'].min()}–{frame['season'].max()}), features: {feature_cols}"
     )
-
+    model = train_outcome_model(frame[feature_cols], frame["outcome_code"])
+    scale, logreg = model.named_steps["scale"], model.named_steps["logreg"]
     ot_home = fit_ot_home_share(model, frame, feature_cols)
-    if ot_home:
-        model.nhl_meta_["ot_home"] = ot_home
 
     print("\nKoeffisient-størrelse (standardiserte features):")
     for feat, imp in get_feature_importances(model, feature_cols):
         print(f"  {feat:12s} {imp:.3f}")
 
-    print("\nSaving the trained model to 'models/nhl_model.pkl'...")
-    save_model(model, "models/nhl_model.pkl")
-
-    if skip_api or until_season is not None:
-        print("Elo-ratingene skrives ikke (uten API eller med NHL_TRAIN_UNTIL_SEASON).")
-    else:
-        through = games["date"].max().strftime("%Y-%m-%d")
-        save_ratings(
-            ratings,
-            elo_config,
-            "models/elo_ratings.json",
-            metadata={
-                "through": through,
-                "n_games": int(len(games)),
-                "n_api_games": int(n_api),
-                "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "source": "game.csv + api-web.nhle.com (club-schedule-season)",
-            },
-            last_season=last_season,
-        )
-        print(f"Saved Elo ratings through {through} to 'models/elo_ratings.json'.")
-    print("Training complete.")
+    path = out_path()
+    if path is None:
+        print("\nTrent på et utsnitt: models/m1_model.json er ikke rørt (NHL_TRAIN_OUT lagrer et annet sted).")
+        return 0
+    frozen_model.save(frozen_model.freeze(
+        "M1", "m1-v1", feature_cols, scale.mean_, scale.scale_, logreg.coef_, logreg.intercept_,
+        ot_home=ot_home,
+        training={
+            "n_games": int(len(frame)),
+            "first_season": int(frame["season"].min()),
+            "last_season": int(frame["season"].max()),
+            "through": frame["date"].max().strftime("%Y-%m-%d"),
+            **report,
+        },
+    ), path)
+    print(f"\nSaved {path}. Training complete.")
     return 0
 
 

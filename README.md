@@ -38,7 +38,7 @@ Sluttodds (CLV): snitt +2.4 % på 3 spill – positivt betyr at vi fikk bedre od
   pip install -r requirements-api.txt
   python api.py
   ```
-- Sørg for modellfil i `models/nhl_model.pkl`. Kjør `python train_model.py` hvis den mangler.
+- Modellene ligger i repoet (`models/a7_model.json`, `models/m1_model.json`). Ingenting må trenes.
 - Start API-serveren: `python api.py` (kjører på `http://localhost:8000`, docs på `/docs`).
 - CORS: alle localhost-porter er tillatt, men sett `FRONTEND_ORIGINS` hvis frontend kjører på et annet domene/host.
 
@@ -97,9 +97,9 @@ python export_site_data.py    # skriver til ../nhl-frontend/public/data/
 | `value-report.json` | Samme payload som `GET /value-report` |
 | `portfolio.json` | Samme payload som `GET /portfolio` (nyeste sesong med spill) |
 | `portfolio-all.json` | Samme payload for alle sesonger (`GET /portfolio?all_seasons=true`). Brukes av analysen i `lib/analysis.ts` og `stake_truth.json` |
-| `predictions.json` | Prognoseloggen for sesongen (`data/predictions.csv`): modellens lag, Norsk Tippings lag og vinneren per kamp, kommende kamper og når det spilles neste gang |
-| `accuracy.json` | Treffsikkerhet på vinner inkl. overtid: modellen, Norsk Tipping og hjemmelaget på de samme kampene |
-| `backtest.json` | Treffprosent og kalibrering i backtest. Skrives av `evaluate_models.py --site-json` i den månedlige `model-candidates.yml`, ikke av eksporten |
+| `predictions.json` | Prognoseloggen for sesongen (`data/predictions.csv`): modellens lag, Norsk Tippings lag og vinneren per kamp, hvem som regnet prognosen, M1s tall ved siden av, kommende kamper med regnestykke, ratingene bak A7 og når det spilles neste gang |
+| `accuracy.json` | Treffsikkerhet på vinner inkl. overtid: modellen, Norsk Tipping og hjemmelaget på de samme kampene, modellbyttene og tallene per modell |
+| `backtest.json` | Treffprosent og kalibrering i backtest, for A7 og M1, og hva som er prøvd. Skrives av `evaluate_models.py --site-json` i den månedlige `model-candidates.yml`, ikke av eksporten |
 | `matchups.json` | Forhåndsberegnet prediksjon for alle lagkombinasjoner (`prob_ml_home` = hjemmelaget vinner inkl. overtid) + siste 5 kamper pr. lag |
 | `elo.json` | Elo-ratings for de aktive lagene (visningsforkortelser) + parametere og datagrunnlag |
 | `shadow.json` | Skyggeloggen – kampene som røk på EV-terskelen eller oddstaket |
@@ -115,7 +115,8 @@ python export_site_data.py    # skriver til ../nhl-frontend/public/data/
 - Logikken deles med API-et via `NHL/report_service.py`, så JSON-filene og endepunktene
   gir identiske payloads.
 - `python test_site_export.py` kjører en offline-test av rapportlogikken og eksporten
-  (stubber nettverk og modell, krever ingen trent `nhl_model.pkl`).
+  (stubber nettverk og modell). `python test_a7.py` tester ratingene bak A7,
+  oppdateringen og hentingen, `python test_helsesjekk.py` helsesjekken.
 - `python test_predictions.py` tester prognoseloggen, treffsikkerheten og omkjøringen
   når oddsen manglet.
 - `cd nhl-frontend && npm test` sjekker blant annet at `lib/analysis.ts` gir nøyaktig
@@ -158,34 +159,70 @@ videresendes.
 - FastAPI med CORS for frontend og caching av modell/lag-mapping.
 - Live data: henter NHL-kamper og odds fra Norsk Tipping, samt kampdata fra NHL API.
 - Bet-tracker som lagrer til `NHL/data/bet_history.csv` og beregner tidsserie + ROI til frontend.
-- Logistisk regresjon (`models/nhl_model.pkl`) med treningsscript (`train_model.py`), se under.
+- Modellen A7 er frosset i `models/a7_model.json`, med M1 ved siden av, se under.
 
 ## 🎯 Modellen
-Multinomisk logistisk regresjon som gir sannsynlighet for hjemmeseier, OT/SO og
-borteseier etter ordinær tid. Tre features:
+A7: multinomisk logistisk regresjon som gir sannsynlighet for hjemmeseier, OT/SO og
+borteseier etter ordinær tid. Fire features:
 
 | Feature | Hva |
 | --- | --- |
-| `elo_diff` | Hjemmelagets Elo minus bortelagets, før kampen |
+| `ne_diff` | Forskjell i målrating, i mål per kamp. Målforskjell justert for motstander, uten mål i tomt mål, 3 mot 3 og straffekonkurranse |
+| `evs_diff` | Forskjell i skuddrating. Andelen skudd på mål når lagene er like mange på isen, justert for motstander |
 | `home_b2b` / `away_b2b` | Laget spilte grunnseriekamp dagen før (lokal dato) |
 
-- **Data:** `game.csv` (2000–2020) skjøtet med ferdigspilte grunnseriekamper fra
-  NHL-APIet (2020/21 til i dag), via `utils/game_history.py`. Elo kjøres over hele
-  historikken; treningen starter i 2005/06, etter at uavgjort forsvant.
-- **Hvorfor ikke Random Forest lenger:** på kronologisk test (trent t.o.m. 2016/17,
-  testet på 2017–2020) slo én Elo-variabel i logistisk regresjon skogen tydelig
-  (log loss 1,052 mot 1,064; basisratene gir 1,066). Form-featurene og lag-id-ene
-  ga ingen bedring utover Elo, og skogen var overkonfident i halene – der
-  value-spillene plukkes fra. `python evaluate_elo.py` kjører sammenligningen.
+- **Ratingene** (`utils/a7.py`, `models/a7_ratings.json`): r ← r + K · (observert −
+  (r_hjemme − r_borte + hjemmesnitt)), med K 0,011 for mål og 0,12 for skudd.
+  Kampene i samme døgn ser ikke hverandre. Før lagets første kamp i en ny sesong
+  ganges ratingen med 0,65 (mål) og 0,50 (skudd). Sluttspillet teller i ratingene,
+  men modellen er trent på grunnserien.
+- **Daglig oppdatering:** `update_a7_ratings.py` henter kampprogrammet og to
+  rapporter fra NHL (`goalsagainstbystrength`, `savesByStrength`) for den siste uka,
+  lenger når fila er gammel, og spiller kampene av på nytt fra et bilde av ratingene
+  fra før vinduet. Da er den idempotent, og rettelser hos NHL kommer med. Alt
+  kontrolleres mot resultatene. Stemmer noe ikke, skrives ingenting, dagsjobben går
+  videre på forrige fil og blir rød. Er ratingene mer enn tre dager bak kampene,
+  står det i `predictions.json` (`ratings.stale`). Tall per kamp lagres ikke.
+- **Enkeltkamper** som ikke er ferdige eller ikke ført, venter i seks dager mens de
+  andre går videre (`ratings.waiting`). Så utelates de med en advarsel
+  (`ratings.left_out`), hvis andre kamper samme dag eller senere er ført. Mer enn tre
+  slike på to uker er ikke enkeltkamper, og da stopper den. Alt annet som gjelder én
+  kamp, ryddes for hånd: `python update_a7_ratings.py --hopp-over <kamp-id>`, og commit.
+- **Koeffisienter, skalering og q** (hvem som vinner overtid) er frosset i
+  `models/a7_model.json` og lastes av `utils/frozen_model.py`. Ingenting trenes i CI.
+- **M1** (Elo-differanse og back-to-back), modellen fra 18. oktober 2026 til A7 tok
+  over, er frosset i `models/m1_model.json`. Den regnes ved siden av i
+  prognoseloggen (`p_*_m1`), men styrer ingenting. Elo oppdateres daglig som før.
+- **Resultat:** mot M1 på 13 524 kamper (2015/16–2025/26) −0,0042 i log loss på
+  vinner inkl. OT, bedre i 11 av 11 sesonger, 8 049 riktige mot 7 912. Hvordan A7 ble
+  valgt, og hva som ikke hjalp, står i `docs/model_research_2026-12.md`.
 - **Kalibrering:** sannsynlighetene treffer faktisk frekvens per utfall uten
   justering, så draw-multiplikatoren står på 1,0 (`NHL_DRAW_PROB_MULT`).
-- **Trening:** `train_model.py` skriver først ut en kronologisk test mot siste
-  komplette sesong, trener så på alt og lagrer modell + ferske Elo-ratings.
-  `ensure_model.py` trener på nytt i den daglige jobben når modellen mangler, er
-  inkompatibel eller er over en uke gammel (`NHL_MODEL_MAX_AGE_DAYS`).
+
+### Årlig trening
+Etter sluttspillet, for hånd. Rådata fra NHL skal ikke inn i repoet, så de ligger i
+en egen mappe. Hev `SEASONS` og `LAST_DAY` i `research_fetch.py` først; den henter
+bare det som mangler.
+
+```bash
+cd NHL
+export NHL_RESEARCH_DATA=~/.cache/nhl-modell
+python research_fetch.py maal keeper            # lagtall per kamp
+python train_a7.py --lag-games                  # kamphistorikken (game.csv + NHL-APIet)
+python train_a7.py                              # a7_model.json + a7_ratings.json
+NHL_TRAIN_GAMES=$NHL_RESEARCH_DATA/games.pkl python train_model.py   # m1_model.json
+python research_run.py --lagre $NHL_RESEARCH_DATA/pred.pkl
+python train_a7.py --backtest $NHL_RESEARCH_DATA/pred.pkl            # a7_backtest.json
+```
+
+Modellene trenes på komplette sesonger, ratingene går til siste kamp i dataene.
+Mangler det lagtall for en kamp, stopper treningen. `train_model.py` på et utsnitt
+(`NHL_TRAIN_SKIP_API`, `NHL_TRAIN_UNTIL_SEASON`) lagrer ingenting uten `NHL_TRAIN_OUT`.
+K og c står fast. Velges de på nytt, må `utils/a7.py`, modellen og ratingene byttes
+sammen; `a7.load_state` nekter en fil laget med andre tall.
 
 ## 📈 Markedsdata og skyggestrategi (vinner inkl. OT)
-Elo-modellen er omtrent på nivå med Norsk Tipping-markedet, ikke bedre
+Modellen er omtrent på nivå med Norsk Tipping-markedet, ikke bedre
 (`docs/market_analysis.md`). På HUB (1X2) tar NT ~12 % margin, på
 «Vinner (inkludert overtid/straffer)» ~7 %. Derfor logges nå alle relevante
 NT-markeder, og en egen skyggestrategi spiller vinner inkl. OT når NT-oddsen er
@@ -215,18 +252,31 @@ bedre enn Pinnacles margin-frie pris. Dagens portefølje (HUB) går uendret.
 - `python test_market.py` dekker markedsloggen og strategien offline.
 
 ## 🧪 Modellkandidater
-`evaluate_models.py` sammenligner kandidater walk-forward per sesong (test
-2015/16–2025/26, Elo tunet på 2010–2014). Resultatet står i
-`docs/model_eval.md` og oppdateres månedlig (`model-candidates.yml`). Kort:
-tunet Elo og hvile/reise gir nesten ingenting, og gradient boosting er dårligere.
-Rullerende xG, skuddandel og keeperdata fra [MoneyPuck.com](https://moneypuck.com)
-(fri for ikke-kommersiell bruk) gir den eneste tydelige forbedringen: −0,0036 i
-log loss på vinner inkl. OT, bedre i 11 av 11 sesonger. Produksjonsmodellen er
-ikke byttet; det er en egen beslutning.
+`evaluate_models.py` sammenligner kandidater mot M1 walk-forward per sesong (test
+2015/16–2025/26, Elo tunet på 2010–2014). Resultatet står i `docs/model_eval.md` og
+`backtest.json`, og oppdateres månedlig (`model-candidates.yml`). Tunet Elo og
+hvile/reise gir nesten ingenting, og gradient boosting er dårligere.
+
+A7 trenger lagtall per kamp fra 2010, og de finnes ikke i CI. Tallene for A7, og for
+det som er prøvd oppå den, er frosset i `models/a7_backtest.json` og endres bare ved
+den årlige treningen. Jobben legger dem sammen med ferske tall for M1.
+
+MoneyPuck er ikke med lenger. Tallene fra den siste kjøringen med den står nederst i
+`docs/model_eval.md`, merket som historikk og kreditert.
+
+## 🩺 Helsesjekk
+`helsesjekk.yml` kjører `helsesjekk.py` to ganger i døgnet, utenom dagsjobben: en
+jobb som ikke går, kan ikke si fra selv. Den ser etter at dagsjobben gikk bra og er
+fersk (36 timer, GitHub starter jobber mange timer for sent), at prognoseloggen,
+eksporten og ratingene er ferske, at hver grunnseriekamp det neste døgnet har en
+prognose, at sannsynlighetene er innenfor det som har forekommet, at A7, M1 og Norsk
+Tipping ikke er langt fra hverandre, og at sidene svarer med de samme dataene som på
+main. Feil gir rød jobb og et sammendrag. Den har bare lesetilgang og endrer
+ingenting.
 
 ## ♟️ Elo-ratingsystem
-Elo-ratingsystemet (`utils/elo.py`) gir hvert lag en løpende styrkerating, og
-Elo-differansen er modellens viktigste feature.
+Elo-ratingsystemet (`utils/elo.py`) gir hvert lag en løpende styrkerating. Den er
+M1s viktigste feature og har sin egen linje på `/modellen`. A7 bruker ikke Elo.
 
 - **Kronologisk, lekkasjefritt:** hvert lags rating før en kamp bygger kun på
   tidligere kamper. Ratingene oppdateres kamp for kamp (zero-sum).
@@ -238,10 +288,9 @@ Elo-differansen er modellens viktigste feature.
   sist spilte i (`last_season`), så live-prediksjonen regresserer på samme sted
   som treningen. Før dette sto sesongåpningene på fjorårets uregresserte tall.
 
-Siste ratings lagres til `models/elo_ratings.json` (sporet i git) og brukes av
-live-prediksjonen.
+Siste ratings lagres til `models/elo_ratings.json` (sporet i git) og brukes av M1.
 
-**Ferske ratings mellom treninger:** `models/elo_ratings.json` seedes fra
+**Ferske ratings:** `models/elo_ratings.json` seedes fra
 `game.csv` (2000–2020), men holdes oppdatert ved at `python update_elo_ratings.py`
 ruller ratingene framover med faktiske resultater fra NHL-APIet (samme API vi
 bruker ellers). Det finnes ikke noe stabilt tredjeparts-API for vår Elo, så vi
@@ -288,8 +337,10 @@ Prediction Model/
 │   ├── predict.py              # CLI-prediksjon fra lag-id
 │   ├── predict_live.py         # CLI-prediksjon med live data
 │   ├── predict_with_odds.py    # CLI med odds/value
-│   ├── train_model.py          # Trener logistisk regresjon (Elo + back-to-back)
-│   ├── ensure_model.py         # Trener på nytt når modellen er gammel/inkompatibel
+│   ├── train_a7.py             # Trener A7, årlig og for hånd
+│   ├── update_a7_ratings.py    # Ratingene bak A7, daglig
+│   ├── train_model.py          # Trener M1 (Elo + back-to-back), årlig
+│   ├── helsesjekk.py           # Ser etter dagsjobben, prognosene og sida
 │   ├── evaluate_elo.py         # Lekkasjefri sammenligning av modellvarianter
 │   ├── backtest_season.py      # Walk-forward mot en hel sesong
 │   ├── repredict_season.py     # Re-prediksjon av sesongens loggede kamper
@@ -309,8 +360,14 @@ Prediction Model/
 │   │   ├── nhl_api.py
 │   │   └── nt_odds.py
 │   ├── models/
-│   │   └── nhl_model.pkl
+│   │   ├── a7_model.json       # A7, frosset
+│   │   ├── a7_ratings.json     # Ratingene bak A7, oppdateres daglig
+│   │   ├── a7_backtest.json    # Backtesten av A7, frosset
+│   │   ├── m1_model.json       # M1, frosset
+│   │   └── elo_ratings.json
 │   └── utils/
+│       ├── a7.py               # Ratingene bak A7
+│       ├── frozen_model.py     # Laster A7 og M1
 │       ├── data_loader.py
 │       ├── elo.py              # Elo-ratingmotor
 │       ├── game_history.py     # game.csv + NHL-API som én kamphistorikk
@@ -366,9 +423,8 @@ Prediction Model/
    `NHL_DRAW_VALUE_MIN`, eller ta dem helt ut med `NHL_ALLOW_DRAW_BETS=0`.
    Hvert utfall vurderes mot sin egen terskel, så en uavgjort som ikke når opp
    hindrer ikke et fullgodt hjemmespill i samme kamp.
-7. **Bare grunnserien spilles.** Elo rulles fram på NHLs `gameType 2` alene, så
-   i preseason og sluttspill står ratingene stille mens lagene endrer seg –
-   modellen predikerer da på utdaterte features uten å vite det. `bet_tracker`
+7. **Bare grunnserien spilles.** Modellen er trent på NHLs `gameType 2` alene, og
+   Elo står stille i preseason og sluttspill. `bet_tracker`
    slår opp kamptypen mot NHL-APIet og hopper over alt annet enn grunnserie.
    Svarer ikke APIet, faller den tilbake på kalenderen: oktober–13. april
    spilles som normalt, resten av året ikke. `NHL_ALLOW_ALL_GAME_TYPES=1`
@@ -396,15 +452,17 @@ Prediction Model/
     uten odds, og vinneren inkludert overtid i `data/predictions.csv`. Prognosen er den
     fra siste kjøring før kampstart: den regnes fra to døgn før og endres aldri etter
     start. Kampene kobles på NHLs kamp-id. Ligger kampen i en bet-logg, brukes
-    sannsynlighetene derfra. Kamper uten prognose etterfylles ikke, men telles med i
+    sannsynlighetene derfra, hvis spillet er lagt inn av modellen som er i bruk.
+    `model` sier hvem som regnet prognosen (tom på rader fra før A7: Random Forest
+    før 18. oktober 2026, så M1), og `p_*_m1` er M1s tall ved siden av. Kamper uten prognose etterfylles ikke, men telles med i
     dekningen. Norsk Tippings lag er det med lavest odds; ved lik odds har de ikke
     noe lag, og kampen er ikke med i sammenligningen.
 11. **Tilpasninger**: juster stake/value/odds i `bet_tracker.update_daily_bets` eller i body til `/portfolio/update`:
     ```json
     { "days_ahead": 1, "stake_per_bet": 100, "min_value": 0.15, "max_odds": 4.0 }
     ```
-12. **GitHub Actions**: `.github/workflows/daily-bet-update.yml` kjører daglig, sørger for
-    modell (`ensure_model.py`), eksporterer statisk site-data og committer ny
+12. **GitHub Actions**: `.github/workflows/daily-bet-update.yml` kjører daglig, oppdaterer
+    ratingene, eksporterer statisk site-data og committer ny
     `bet_history.csv` + `nhl-frontend/public/data/`. Den regenererer også
     `docs/blalinja/stake_truth.json` rett etter `bet_tracker.py` — fasiten
     `nhl-frontend/lib/analysis.test.mjs` måler seg mot er regnet fra
@@ -412,5 +470,5 @@ Prediction Model/
     Aktiver Actions og sjekk at default branch er korrekt.
 
 ## 🐛 Feilsøking
-- Backend: `pip install -r NHL/requirements-api.txt`, sjekk at `models/nhl_model.pkl` finnes og at serveren kjører på port 8000.
+- Backend: `pip install -r NHL/requirements-api.txt`, sjekk at serveren kjører på port 8000.
 - Frontend: sett `NEXT_PUBLIC_API_BASE` hvis API ikke er lokalt, og restart med `npm run dev` ved behov. Sjekk nettverkstrafikk i devtools hvis noe feiler.

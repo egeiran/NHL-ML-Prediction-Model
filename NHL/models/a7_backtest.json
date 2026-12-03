@@ -1,0 +1,226 @@
+{
+ "source": "Walk-forward i docs/model_research_2026-12.md. Frosset: CI har ikke lagtallene.",
+ "first_season": 20152016,
+ "last_season": 20252026,
+ "n": 13524,
+ "model_hits": 8049,
+ "home_hits": 7306,
+ "calibration": [
+  {
+   "p": 0.5245,
+   "won": 0.5301,
+   "n": 4416
+  },
+  {
+   "p": 0.5738,
+   "won": 0.5758,
+   "n": 3661
+  },
+  {
+   "p": 0.6232,
+   "won": 0.6187,
+   "n": 2654
+  },
+  {
+   "p": 0.6727,
+   "won": 0.6583,
+   "n": 1595
+  },
+  {
+   "p": 0.7436,
+   "won": 0.7579,
+   "n": 1198
+  }
+ ],
+ "log_loss": 0.6655,
+ "log_loss_reg": 1.0404,
+ "vs_m1": {
+  "delta": -0.0042,
+  "low": -0.006,
+  "high": -0.0025,
+  "sure": true,
+  "better": 11,
+  "seasons": 11
+ },
+ "per_season": [
+  {
+   "season": 20152016,
+   "n": 1230,
+   "hits": 715,
+   "log_loss": 0.6753
+  },
+  {
+   "season": 20162017,
+   "n": 1230,
+   "hits": 731,
+   "log_loss": 0.6707
+  },
+  {
+   "season": 20172018,
+   "n": 1271,
+   "hits": 763,
+   "log_loss": 0.6686
+  },
+  {
+   "season": 20182019,
+   "n": 1271,
+   "hits": 737,
+   "log_loss": 0.6737
+  },
+  {
+   "season": 20192020,
+   "n": 1094,
+   "hits": 618,
+   "log_loss": 0.6764
+  },
+  {
+   "season": 20202021,
+   "n": 868,
+   "hits": 534,
+   "log_loss": 0.6565
+  },
+  {
+   "season": 20212022,
+   "n": 1312,
+   "hits": 843,
+   "log_loss": 0.6443
+  },
+  {
+   "season": 20222023,
+   "n": 1312,
+   "hits": 800,
+   "log_loss": 0.6533
+  },
+  {
+   "season": 20232024,
+   "n": 1312,
+   "hits": 809,
+   "log_loss": 0.657
+  },
+  {
+   "season": 20242025,
+   "n": 1312,
+   "hits": 771,
+   "log_loss": 0.6599
+  },
+  {
+   "season": 20252026,
+   "n": 1312,
+   "hits": 728,
+   "log_loss": 0.6843
+  }
+ ],
+ "candidates": [
+  {
+   "code": "A7e",
+   "label": "Elo i tillegg",
+   "ref": "A7",
+   "delta": -0.0001,
+   "low": -0.0003,
+   "high": 0.0002,
+   "sure": false,
+   "better": 8,
+   "seasons": 11
+  },
+  {
+   "code": "B9_600",
+   "label": "Keeperen som antas å starte",
+   "ref": "A7",
+   "delta": 0.0,
+   "low": -0.0,
+   "high": 0.0001,
+   "sure": false,
+   "better": 6,
+   "seasons": 11
+  },
+  {
+   "code": "B12_25",
+   "label": "Åpningslagets produksjon forrige sesong",
+   "ref": "A7",
+   "delta": 0.0,
+   "low": -0.0003,
+   "high": 0.0003,
+   "sure": false,
+   "better": 5,
+   "seasons": 11
+  },
+  {
+   "code": "A7h",
+   "label": "Løpende hjemmefordel",
+   "ref": "A7",
+   "delta": 0.0,
+   "low": -0.0001,
+   "high": 0.0001,
+   "sure": false,
+   "better": 5,
+   "seasons": 11
+  },
+  {
+   "code": "A7r",
+   "label": "Nyere kamper teller mest i treningen",
+   "ref": "A7",
+   "delta": -0.0,
+   "low": -0.0003,
+   "high": 0.0003,
+   "sure": false,
+   "better": 3,
+   "seasons": 11
+  },
+  {
+   "code": "A7p",
+   "label": "Poisson på mål",
+   "ref": "A7",
+   "delta": 0.0004,
+   "low": -0.0,
+   "high": 0.0009,
+   "sure": false,
+   "better": 3,
+   "seasons": 11
+  },
+  {
+   "code": "C2",
+   "label": "Gradient boosting på de samme tallene",
+   "ref": "A7",
+   "delta": 0.0031,
+   "low": 0.0019,
+   "high": 0.0044,
+   "sure": false,
+   "better": 3,
+   "seasons": 11
+  }
+ ],
+ "m1": {
+  "n": 13524,
+  "model_hits": 7912,
+  "home_hits": 7306,
+  "calibration": [
+   {
+    "p": 0.5248,
+    "won": 0.5174,
+    "n": 4706
+   },
+   {
+    "p": 0.5739,
+    "won": 0.5842,
+    "n": 4108
+   },
+   {
+    "p": 0.6227,
+    "won": 0.6207,
+    "n": 2536
+   },
+   {
+    "p": 0.6719,
+    "won": 0.6637,
+    "n": 1463
+   },
+   {
+    "p": 0.7323,
+    "won": 0.7482,
+    "n": 711
+   }
+  ],
+  "log_loss": 0.6697,
+  "log_loss_reg": 1.0451
+ }
+}

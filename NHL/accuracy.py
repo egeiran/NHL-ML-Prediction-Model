@@ -7,6 +7,10 @@ samme kampene (`same`): kampene der modellen har en prognose og Norsk Tipping ha
 en favoritt, altså laget med lavest odds i 60-minuttersmarkedet. Kamper uten odds
 eller med lik odds på lagene er ikke med.
 
+Tallene for sesongen teller alt som var logget før hver kamp, uansett hvilken
+modell som regnet det. Byttene står i `model_changes`, og `models` har tallene
+for hver modell for seg.
+
 Kun stdlib.
 """
 from __future__ import annotations
@@ -15,11 +19,14 @@ import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import predictions_log as pl
+from utils.seasons import season_of
 
 Row = Dict[str, Any]
 
-# Dagens modell (logistisk, Elo + back-to-back) tok over denne dagen.
-MODEL_CHANGE = "2026-10-18"
+# M1 (logistisk, Elo + back-to-back) tok over for Random Forest denne dagen.
+# Byttet til A7 leses av loggen: første kampdag med en A7-prognose.
+MODEL_CHANGE = pl.M1_FROM
+MODEL_ORDER = ("RF", "M1", "A7")
 CALIBRATION_EDGES = (0.50, 0.55, 0.60, 0.65, 0.70, 1.01)
 
 
@@ -80,10 +87,78 @@ def calibration(rows: Iterable[Row]) -> List[Dict[str, Any]]:
     return points
 
 
+def model_changes(rows: Sequence[Row], season: str) -> List[Dict[str, str]]:
+    """
+    Byttene i sesongen, eldste først. Datoen er første kampdag med den nye
+    modellen, lest av hele loggen: i senere sesonger er det ikke noe bytte.
+    """
+    changes = [{"date": MODEL_CHANGE, "from": "RF", "to": "M1"}]
+    first = min((r["date"] for r in rows if pl.model_of(r) == "A7"), default=None)
+    if first:
+        changes.append({"date": first, "from": "M1", "to": "A7"})
+    return [c for c in changes if season_of(c["date"]) == season]
+
+
+def _log_loss(rows: Sequence[Row]) -> Optional[float]:
+    if not rows:
+        return None
+    return round(-sum(
+        math.log(r["p_ml_home"] if r["winner"] == "home" else 1 - r["p_ml_home"]) for r in rows
+    ) / len(rows), 4)
+
+
+def _seen_by(rows: Iterable[Row], model: str) -> List[Row]:
+    """Kampene der `model` har et logget tall, med det tallet som prognosen."""
+    out = []
+    for r in rows:
+        p = pl.prob_by(r, model)
+        if p is not None:
+            out.append({**r, "p_ml_home": p})
+    return out
+
+
+def by_model(rows: Sequence[Row]) -> List[Dict[str, Any]]:
+    """
+    Én post per modell som er logget. `in_use` er kampene der den ga prognosen på
+    sida, `logged` er alle kampene den har tall på.
+    """
+    out = []
+    for code in MODEL_ORDER:
+        mine, logged = [r for r in rows if pl.model_of(r) == code], _seen_by(rows, code)
+        if not logged:
+            continue
+        out.append({
+            "code": code,
+            "first": min((r["date"] for r in mine), default=None),
+            "last": max((r["date"] for r in mine), default=None),
+            "in_use": compare(mine),
+            "logged": compare(logged),
+            "all": _count(logged, pl.pick),
+            "log_loss": _log_loss(logged),
+            "calibration": calibration(logged),
+        })
+    return out
+
+
+def head_to_head(rows: Sequence[Row], new: str = "A7", old: str = "M1") -> Dict[str, Any]:
+    """To modeller på nøyaktig de samme kampene: de der begge tallene er logget."""
+    both = [r for r in rows if pl.prob_by(r, new) is not None and pl.prob_by(r, old) is not None]
+    a, b = _seen_by(both, new), _seen_by(both, old)
+    apart = [(x, y) for x, y in zip(a, b) if pl.pick(x) != pl.pick(y)]
+    return {
+        "n": len(both),
+        "models": [new, old],
+        "hits": {new: _count(a, pl.pick), old: _count(b, pl.pick)},
+        "log_loss": {new: _log_loss(a), old: _log_loss(b)},
+        "disagree": {"n": len(apart), new: _count([x for x, _ in apart], pl.pick)},
+    }
+
+
 def build(rows: Sequence[Row], season: Optional[str] = None) -> Dict[str, Any]:
     """Alt sida trenger om treffsikkerhet i én sesong (nyeste hvis ikke oppgitt)."""
     season = season or max((r["season"] for r in rows), default="")
-    final = [r for r in rows if r["season"] == season and r["status"] == "final"]
+    current = [r for r in rows if r["season"] == season]
+    final = [r for r in current if r["status"] == "final"]
     predicted = [r for r in final if pl.has_prediction(r)]
     regulation = [r for r in predicted if r["decided_in"] == "REG"]
     return {
@@ -92,6 +167,9 @@ def build(rows: Sequence[Row], season: Optional[str] = None) -> Dict[str, Any]:
         "all": {"model": _count(predicted, pl.pick), "home": _count(predicted, _home)},
         "same": compare(predicted),
         "regulation": compare(regulation),
+        "model_changes": model_changes(rows, season),
+        "models": by_model(predicted),
+        "head_to_head": head_to_head(predicted),
         "model_change": MODEL_CHANGE,
         "before_change": compare([r for r in predicted if r["date"] < MODEL_CHANGE]),
         "since_change": compare([r for r in predicted if r["date"] >= MODEL_CHANGE]),

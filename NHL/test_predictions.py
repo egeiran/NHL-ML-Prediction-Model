@@ -50,7 +50,7 @@ def ledger_entry(start="2026-12-03T02:00:00+01:00", created="2026-12-02T07:00:00
         "event_id": "STL-PIT-2026-12-03", "date": "2026-12-03", "start_time": start,
         "home_abbr": "STL", "away_abbr": "PIT", "created_at": created,
         "model_home_win": 0.48, "model_draw": 0.232, "model_away_win": 0.288,
-        "odds_home": 2.05, "odds_draw": 3.9, "odds_away": 2.6, "status": "pending",
+        "odds_home": 2.05, "odds_draw": 3.9, "odds_away": 2.6, "status": "pending", "model": "A7",
     }
     entry.update(over)
     return entry
@@ -159,6 +159,166 @@ def test_the_bet_row_wins_even_when_the_game_has_started():
     assert rows[0]["source"] == "live", "en rad fra etter start teller ikke"
     pl.update(rows, games, after, ledger=[ledger_entry()], model_meta=META)
     assert rows[0]["source"] == "bet_log" and rows[0]["p_home"] == 0.48
+
+
+M1_META = {"ot_home": {"intercept": -0.02, "slope": 0.3}}
+
+
+def test_the_model_column_and_m1_beside_it():
+    rows = []
+    games = schedule(raw_game(1, "2026-12-03T01:00:00Z"))
+    run = dict(model_meta=META, m1_meta=M1_META, predict_m1=lambda g: (0.4, 0.24, 0.36))
+    pl.update(rows, games, NOW, predict=lambda g: (0.5, 0.2, 0.3), **run)
+    row = rows[0]
+    assert row["model"] == pl.model_of(row) == "A7" and row["p_home_m1"] == 0.4
+    assert abs(row["p_ml_home_m1"] - pl.ml_from_three_way(
+        0.4, 0.24, 0.36, pl.ot_home_share(0.4, 0.36, M1_META))[0]) < 1e-12
+    assert (pl.prob_by(row, "A7"), pl.prob_by(row, "M1")) == (row["p_ml_home"], row["p_ml_home_m1"])
+    assert pl.prob_by(row, "RF") is None
+
+    def down(game):
+        raise RuntimeError("uten Elo")
+
+    # M1 velter aldri prognosen, og en gammel M1 blir ikke stående ved en ny A7.
+    counts = pl.update(rows, games, NOW + timedelta(hours=3), predict=lambda g: (0.45, 0.2, 0.35),
+                       **{**run, "predict_m1": down})
+    assert (row["p_home"], counts["m1_failed"], counts["failed"]) == (0.45, 1, 0)
+    assert [row[k] for k in pl.M1_FIELDS] == [None] * 4
+    # Svarer den igjen, er den med. Også når den ryker halvveis, er alt borte.
+    pl.update(rows, games, NOW + timedelta(hours=4), predict=lambda g: (0.45, 0.2, 0.35), **run)
+    assert row["p_home_m1"] == 0.4
+    pl.update(rows, games, NOW + timedelta(hours=5), predict=lambda g: (0.46, 0.2, 0.34),
+              **{**run, "predict_m1": lambda g: (0.4, 0.24, "x")})
+    assert [row[k] for k in pl.M1_FIELDS] == [None] * 4
+    pl.update(rows, games, NOW + timedelta(hours=6), predict=lambda g: (0.47, 0.2, 0.33), **run)
+    # Uten M1 i det hele tatt: samme regel.
+    pl.update(rows, games, NOW + timedelta(hours=7), predict=lambda g: (0.48, 0.2, 0.32), model_meta=META)
+    assert [row[k] for k in pl.M1_FIELDS] == [None] * 4
+    pl.update(rows, games, NOW + timedelta(hours=8), predict=lambda g: (0.45, 0.2, 0.35), **run)
+    locked = dict(row)
+    pl.update(rows, games, NOW + timedelta(hours=18), predict=lambda g: (0.1, 0.2, 0.7), **run)
+    assert row == locked, "M1 endres heller ikke etter kampstart"
+
+
+def test_a_broken_m1_file_does_not_stop_the_log(tmp: Path):
+    import contextlib
+    import io
+
+    from utils import frozen_model
+
+    saved = dict(frozen_model.MODEL_FILES)
+    try:
+        assert set(pl._m1({})) == {"predict_m1", "m1_meta"}
+        for content in (None, "{", '{"code": "M1"}', '{"code": "A7"}'):
+            path = tmp / "m1.json"
+            path.unlink(missing_ok=True)
+            if content is not None:
+                path.write_text(content, encoding="utf-8")
+            frozen_model.MODEL_FILES["M1"] = path
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                assert pl._m1({}) == {}
+            assert out.getvalue().startswith("::warning::M1")
+    finally:
+        frozen_model.MODEL_FILES.update(saved)
+    rows = []
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW, predict=lambda g: (0.5, 0.2, 0.3),
+              model_meta=META, **{})
+    assert rows[0]["model"] == "A7" and rows[0]["p_ml_home_m1"] is None
+
+
+def test_bet_row_gets_m1_beside_it_once():
+    """Bet-radens tall står stille. Da skal heller ikke M1 følge senere ratinger."""
+    rows = []
+    games = schedule(raw_game(1, "2026-12-03T01:00:00Z"))
+    for hours, m1 in ((0, 0.40), (3, 0.44)):
+        pl.update(rows, games, NOW + timedelta(hours=hours), ledger=[ledger_entry()], model_meta=META,
+                  predict_m1=lambda g, p=m1: (p, 0.24, 0.76 - p), m1_meta=M1_META)
+    assert rows[0]["source"] == "bet_log" and rows[0]["model"] == "A7" and rows[0]["p_home_m1"] == 0.40
+
+
+def old_row(source="bet_log", **over):
+    """Raden slik den leses fra en logg skrevet før modellkolonnen."""
+    row = pl._new_row(schedule(raw_game(1, "2026-12-03T01:00:00Z"))[0])
+    pl._set_probs(row, (0.48, 0.232, 0.288), M1_META, "M1")
+    row.update({"source": source, "locked_at": "2026-12-02T07:00:00Z", "model": ""}, **over)
+    return row
+
+
+def test_swap_day_upcoming_game_is_taken_over():
+    """Spillet er lagt inn av M1, kampen er ikke startet: prognosen blir A7s, spillet står."""
+    entry = ledger_entry(model="", created="2026-12-01T07:00:00")
+    rows = [old_row()]
+    assert pl.model_of(rows[0]) == "M1" == pl.entry_model(entry)
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW, ledger=[entry],
+              predict=lambda g: (0.55, 0.2, 0.25), model_meta=META,
+              predict_m1=lambda g: (0.48, 0.232, 0.288), m1_meta=M1_META)
+    row = rows[0]
+    assert (row["model"], row["source"], row["p_home"], row["p_home_m1"]) == ("A7", "live", 0.55, 0.48)
+    # Neste dag, etter start: M1-spillet skal ikke skrive over A7s prognose.
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW + timedelta(hours=20), ledger=[entry],
+              predict=lambda g: (0.1, 0.2, 0.7), model_meta=META, m1_meta=M1_META)
+    assert (row["model"], row["p_home"]) == ("A7", 0.55)
+
+
+def test_swap_day_started_and_finished_games_keep_m1():
+    entry = ledger_entry(model="", created="2026-12-01T07:00:00")
+    later = NOW + timedelta(days=1)
+    done = schedule(raw_game(1, "2026-12-03T01:00:00Z", state="OFF", hg=3, ag=2, period="OT"))
+    rows = [old_row()]
+    before = pl._numbers(rows[0])
+    pl.update(rows, done, later, ledger=[entry], predict=lambda g: (0.1, 0.2, 0.7), model_meta=META, m1_meta=M1_META)
+    assert pl._numbers(rows[0]) == before and pl.model_of(rows[0]) == "M1" and rows[0]["winner"] == "home"
+    assert pl.prob_by(rows[0], "M1") == rows[0]["p_ml_home"]
+    # Live-prognose fra M1, spill fra M1: spillets tall går foran, med M1s q.
+    rows = [old_row(source="live", p_home=0.40)]
+    pl.update(rows, done, later, ledger=[entry], model_meta=META, m1_meta=M1_META)
+    assert rows[0]["source"] == "bet_log" and rows[0]["p_home"] == 0.48 and pl.model_of(rows[0]) == "M1"
+    assert abs(rows[0]["p_ml_home"] - pl.ml_from_three_way(
+        0.48, 0.232, 0.288, pl.ot_home_share(0.48, 0.288, M1_META))[0]) < 1e-12
+    # Ferdig kamp uten prognose: fra bet-raden, merket med modellen som laget den.
+    rows = []
+    pl.update(rows, done, later, ledger=[entry], predict=lambda g: (0.1, 0.2, 0.7), model_meta=META, m1_meta=M1_META)
+    assert rows[0]["p_home"] == 0.48 and rows[0]["model"] == "M1"
+
+
+def test_swap_day_without_a7_falls_back_to_the_bet_row():
+    def down(game):
+        raise RuntimeError("ratingene mangler")
+
+    entry = ledger_entry(model="", created="2026-12-01T07:00:00")
+    rows = []
+    counts = pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW, ledger=[entry], predict=down,
+                       model_meta=META, m1_meta=M1_META)
+    assert (rows[0]["model"], rows[0]["source"], counts["failed"]) == ("M1", "bet_log", 1)
+    # Står det alt en prognose, beholdes den heller enn å byttes.
+    rows = [old_row()]
+    pl.update(rows, schedule(raw_game(1, "2026-12-03T01:00:00Z")), NOW, ledger=[entry], predict=down,
+              model_meta=META, m1_meta=M1_META)
+    assert pl.model_of(rows[0]) == "M1" and rows[0]["p_home"] == 0.48
+
+
+def test_old_bet_rows_know_their_model():
+    assert pl.entry_model({"created_at": "2026-10-17T07:00:00"}) == "RF"
+    assert pl.entry_model({"created_at": "2026-10-18T07:00:00", "model": ""}) == "M1"
+    assert pl.entry_model({"created_at": "2026-12-05T07:00:00", "model": "A7"}) == "A7"
+    assert pl.model_of({"date": "2026-10-17", "p_home": 0.4, "p_draw": 0.2, "p_away": 0.4, "p_ml_home": 0.5}) == "RF"
+    assert pl.model_of({"date": "2026-12-01", "p_home": None, "p_ml_home": None}) is None
+
+
+def test_log_from_before_the_model_column_is_read_and_widened(tmp: Path):
+    """Dagsjobben legger til kolonnene selv. Verdiene i de gamle radene står."""
+    path = tmp / "predictions.csv"
+    rows = [old_row()]
+    pl.save(rows, path)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    cut = lines[0].split(",").index("model")
+    path.write_text("\n".join(",".join(x.split(",")[:cut]) for x in lines) + "\n", encoding="utf-8")
+    loaded = pl.load(path)
+    assert loaded[0]["model"] == "" and loaded[0]["p_ml_home_m1"] is None and pl.model_of(loaded[0]) == "M1"
+    pl.save(loaded, path)
+    after = path.read_text(encoding="utf-8").splitlines()
+    assert after[0] == ",".join(pl.FIELDS) and after[1].split(",")[:cut] == lines[1].split(",")[:cut]
 
 
 def test_ledger_match_handles_the_norwegian_date():
@@ -367,6 +527,48 @@ def test_accuracy_compares_on_the_same_games():
     assert sum(p["n"] for p in data["calibration"]) == 5
 
 
+def test_accuracy_per_model():
+    """Alt som var logget, telles samlet. Hver modell for seg, og de to på de samme kampene."""
+    rows = [
+        {**result(0.6, "home", day="2026-10-10"), "p_home": 0.5, "p_draw": 0.2, "p_away": 0.3},   # RF
+        result(0.6, "home", day="2026-11-01"), result(0.6, "away", day="2026-11-02"),              # M1
+        {**result(0.7, "home", day="2026-12-04"), "model": "A7", "p_ml_home_m1": 0.6},
+        {**result(0.7, "away", day="2026-12-05"), "model": "A7", "p_ml_home_m1": 0.4},
+        {**result(0.7, "home", day="2026-12-05"), "model": "A7", "p_ml_home_m1": None},
+    ]
+    rows = [{"p_home": 0.5, "p_draw": 0.2, "p_away": 0.3, **r} for r in rows]
+    data = accuracy.build(rows)
+    assert (data["all"]["model"]["hits"], data["all"]["model"]["n"]) == (4, 6)
+    assert data["model_changes"] == [
+        {"date": "2026-10-18", "from": "RF", "to": "M1"}, {"date": "2026-12-04", "from": "M1", "to": "A7"}]
+    assert data["model_change"] == "2026-10-18"
+    by = {m["code"]: m for m in data["models"]}
+    assert list(by) == ["RF", "M1", "A7"]
+    assert (by["M1"]["first"], by["M1"]["last"]) == ("2026-11-01", "2026-11-02")
+    assert (by["M1"]["in_use"]["n"], by["M1"]["logged"]["n"], by["M1"]["all"]["hits"]) == (2, 4, 3)
+    assert (by["A7"]["in_use"]["n"], by["A7"]["all"]["hits"]) == (3, 2)
+    duel = data["head_to_head"]
+    assert duel["n"] == 2 and duel["models"] == ["A7", "M1"]
+    assert (duel["hits"]["A7"]["hits"], duel["hits"]["M1"]["hits"]) == (1, 2)
+    assert duel["disagree"]["n"] == 1 and duel["disagree"]["A7"]["hits"] == 0
+    assert duel["log_loss"]["A7"] > duel["log_loss"]["M1"]
+
+
+def test_a_later_season_has_no_swap():
+    """A7 tok over i 2026/27. I 2027/28 er det ikke noe bytte på åpningsdagen."""
+    old = {**result(0.6, "home", day="2026-12-04"), "model": "A7", "p_home": 0.5, "p_draw": 0.2, "p_away": 0.3}
+    new = {**old, "season": "2027-28", "date": "2027-10-05"}
+    data = accuracy.build([old, new])
+    assert data["season"] == "2027-28" and data["model_changes"] == []
+    assert [c["to"] for c in accuracy.build([old, new], "2026-27")["model_changes"]] == ["M1", "A7"]
+
+
+def test_no_a7_rows_means_one_change():
+    data = accuracy.build([{**result(0.6, "home"), "p_home": 0.5, "p_draw": 0.2, "p_away": 0.3}])
+    assert [c["to"] for c in data["model_changes"]] == ["M1"]
+    assert data["head_to_head"]["n"] == 0 and data["head_to_head"]["log_loss"] == {"A7": None, "M1": None}
+
+
 def test_accuracy_without_games():
     data = accuracy.build([])
     assert data["same"]["n"] == 0 and data["same"]["model"]["low"] is None
@@ -503,7 +705,7 @@ def test_workflows_add_no_ignored_files():
     for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
         for line in re.findall(r"^\s*git add (.+)$", workflow.read_text(encoding="utf-8"), re.M):
             found += [a for a in line.split() if not a.startswith("-")]
-    assert "NHL/data/predictions_run.json" in found
+    assert "NHL/data/predictions_run.json" in found and "NHL/models/a7_ratings.json" in found
     plain = sorted({a for a in found if "*" not in a})
     out = subprocess.run(["git", "check-ignore", *plain], cwd=root, capture_output=True, text=True)
     assert out.returncode == 1, (out.stdout or out.stderr).strip()

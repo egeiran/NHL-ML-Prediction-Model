@@ -98,12 +98,10 @@
   gap: 36px;
 }
 
-.styrkeTopp {
+.akse {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px 48px;
-  justify-content: space-between;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 28px;
 }
 
 .elolinje {

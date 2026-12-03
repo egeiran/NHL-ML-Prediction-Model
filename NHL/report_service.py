@@ -21,7 +21,7 @@ from live.nt_odds import get_nhl_matches_range
 from live.team_cache import cache_team_games, get_cached_team_games
 from utils.data_loader import load_team_mappings
 from utils.feature_engineering import DEFAULT_WINDOWS
-from utils.model_utils import load_model, model_metadata
+from utils.frozen_model import load_model, model_metadata
 from utils.team_alias import to_canonical, to_display
 from utils.value_utils import (
     adjust_three_way_probs,
@@ -35,7 +35,6 @@ from utils.value_utils import (
 
 BASE_DIR = Path(__file__).resolve().parent
 TEAM_INFO_PATH = BASE_DIR / "data" / "team_info.csv"
-MODEL_PATH = BASE_DIR / "models" / "nhl_model.pkl"
 
 LABELS = ["Home Win", "OT / SO", "Away Win"]
 
@@ -52,7 +51,7 @@ def get_data() -> Dict[str, Any]:
     """Henter og cacher modell + lag-mapping."""
     if "data" not in _cache:
         id_to_abbr, abbr_to_id = load_team_mappings(str(TEAM_INFO_PATH))
-        model = load_model(str(MODEL_PATH))
+        model = load_model()
 
         _cache["data"] = {
             "id_to_abbr": id_to_abbr,
@@ -146,12 +145,12 @@ def get_team_games(
     return games
 
 
-def predict_rows(features: pd.DataFrame) -> List[Dict[str, Any]]:
+def predict_rows(features: pd.DataFrame, model=None) -> List[Dict[str, Any]]:
     """
-    Kjører modellen på én eller flere feature-rader og returnerer
-    sannsynlighet per utfall + etikett for hver rad.
+    Kjører modellen i bruk (eller `model`) på én eller flere feature-rader og
+    returnerer sannsynlighet per utfall + etikett for hver rad.
     """
-    model = get_data()["model"]
+    model = model or get_data()["model"]
     meta = model_metadata(model)
     classes = list(model.classes_)
     predictions: List[Dict[str, Any]] = []
@@ -316,6 +315,7 @@ def build_value_report(days: int = 3, verbose: bool = False) -> List[Dict[str, A
             "away": str(game.get("away") or away_abbr or ""),
             "home_abbr": to_display(home_abbr) or None,
             "away_abbr": to_display(away_abbr) or None,
+            "model": getattr(model, "code", ""),
             "odds_home": odds_home,
             "odds_draw": odds_draw,
             "odds_away": odds_away,
