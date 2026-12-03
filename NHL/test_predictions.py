@@ -7,6 +7,8 @@ skriver. Kjøres direkte: `cd NHL && python test_predictions.py`
 """
 from __future__ import annotations
 
+import re
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -492,6 +494,19 @@ def test_retry_never_pushes_out_a_waiting_run():
         for status in ("queued", "pending", "waiting"):
             runs = [run_row("2026-12-02T16:39:00Z", title=name, status=status, name=name, conclusion="")]
             assert odds_retry.blocked_by(runs, NOW)
+
+
+def test_workflows_add_no_ignored_files():
+    """`git add` stopper hele committen hvis én av filene er ignorert."""
+    root = BASE_DIR.parent
+    found = []
+    for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
+        for line in re.findall(r"^\s*git add (.+)$", workflow.read_text(encoding="utf-8"), re.M):
+            found += [a for a in line.split() if not a.startswith("-")]
+    assert "NHL/data/predictions_run.json" in found
+    plain = sorted({a for a in found if "*" not in a})
+    out = subprocess.run(["git", "check-ignore", *plain], cwd=root, capture_output=True, text=True)
+    assert out.returncode == 1, (out.stdout or out.stderr).strip()
 
 
 def main() -> int:
