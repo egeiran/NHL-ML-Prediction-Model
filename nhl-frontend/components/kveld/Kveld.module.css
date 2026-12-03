@@ -77,10 +77,33 @@
   color: var(--dempet);
 }
 
-.spill {
+.spill,
+.uenig {
   margin-left: 14px;
+}
+
+.uenig {
+  color: var(--slate);
+}
+
+.spill {
   color: var(--bla);
   font-weight: 600;
+}
+
+/* På mobil går linja for nær til den lange teksten. */
+.kort {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .lang {
+    display: none;
+  }
+
+  .kort {
+    display: inline;
+  }
 }
 
 .lav {

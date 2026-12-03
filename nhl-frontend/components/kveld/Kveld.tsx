@@ -10,10 +10,12 @@ import {
     erSnart,
     favoritt,
     kveldslinje,
+    lagPåSide,
     nesteKveld,
     prosenter,
     sammenlignbare,
     sikreste,
+    uenige,
     type Kveld as Kveldsdata,
 } from '@/lib/prognoser';
 import { lagNavn } from '@/lib/teams';
@@ -152,10 +154,14 @@ function undertekst({ kamper, antall, ...kveld }: Kveldsdata, spill: number, nå
 function Kamprad({ kamp, spill, mange }: { kamp: Prognose; spill?: Spill; mange: boolean }) {
     const p = prosenter(kamp);
     const hjemmeFavoritt = kamp.pick === 'home';
+    // Et spill over terskel sier mer enn at de peker på hvert sitt lag.
+    const markedet = !spill && uenige([kamp]).length ? lagPåSide(kamp, kamp.nt_pick!) : null;
     return (
         <Link
             href={`/kamp?id=${kamp.game_id}`}
-            aria-label={`${lagNavn(kamp.home)} hjemme mot ${lagNavn(kamp.away)}, åpne kampanalyse`}
+            aria-label={`${lagNavn(kamp.home)} hjemme mot ${lagNavn(kamp.away)}${
+                markedet ? `, Norsk Tipping tror ${lagNavn(markedet)}` : ''
+            }, åpne kampanalyse`}
             className={`kant ${styles.rad} ${mange ? styles.lav : ''}`}
         >
             <span className={`${styles.lag} ${hjemmeFavoritt ? styles.favoritt : ''}`}>
@@ -170,7 +176,18 @@ function Kamprad({ kamp, spill, mange }: { kamp: Prognose; spill?: Spill; mange:
                 {klokke(kamp.start_time)}
                 {spill ? (
                     <span className={styles.spill}>
-                        Spill over terskel: {utfall(spill, kamp)} etter 60 minutter, odds {odds(spill.odds)}
+                        <span className={styles.lang}>
+                            Spill over terskel: {utfall(spill, kamp)} etter 60 minutter, odds {odds(spill.odds)}
+                        </span>
+                        <span className={styles.kort}>
+                            Spill: {utfall(spill, kamp)} {odds(spill.odds)}
+                        </span>
+                    </span>
+                ) : null}
+                {markedet ? (
+                    <span className={styles.uenig}>
+                        <span className={styles.lang}>Norsk Tipping</span>
+                        <span className={styles.kort}>NT</span> tror {markedet}
                     </span>
                 ) : null}
             </span>
