@@ -256,16 +256,20 @@ export function spre(
     return ut;
 }
 
-/** Den blå linja gjennom kveldens kamper. Den lener mot favoritten. */
+/**
+ * Den blå linja gjennom kveldens kamper. Den lener mot favoritten, og starter
+ * `start` prosent fra venstre.
+ */
 export function kveldslinje(
     bortePst: readonly number[],
     radHøyde: number,
     luft: number,
+    start = 81,
 ): { sti: string; høyde: number } {
     const høyde = 2 * luft + bortePst.length * radHøyde;
     const punkter = bortePst.map((p, i) => [p, luft + radHøyde * (i + 0.5)] as const);
-    let sti = 'M81 0';
-    let [px, py] = [81, 0];
+    let sti = `M${start} 0`;
+    let [px, py] = [start, 0];
     for (const [x, y] of [...punkter, [55.5, høyde] as const]) {
         const midt = (py + y) / 2;
         sti += ` C${px} ${midt} ${x} ${midt} ${x} ${y}`;

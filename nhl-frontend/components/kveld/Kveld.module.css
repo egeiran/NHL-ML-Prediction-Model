@@ -17,8 +17,16 @@
   margin: -4px 0 0 -4px;
   border-radius: 50%;
   background: var(--slate);
-  will-change: transform;
+}
+
+/* Her tegnes prikkene mens de er i bevegelse. */
+.lerret {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: none;
   pointer-events: none;
+  transition: opacity 0.25s;
 }
 
 .kamper {

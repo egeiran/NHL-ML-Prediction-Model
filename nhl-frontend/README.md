@@ -35,7 +35,8 @@ actions, route handlers eller `fs` i komponenter. `lib/data.ts` henter
 ## 📂 Viktige filer
 - `app/` – én mappe per rute; innholdet ligger i `components/`.
 - `app/globals.css` – alle farger og skriftstørrelser.
-- `components/kveld/overgang.ts` – prikkene fra maske til linje til rutenett.
+- `components/kveld/overgang.ts` – prikkene fra maske til linje til rutenett, på én
+  tidslinje. `lib/strom.ts` er regnestykket bak.
 - `lib/prognoser.ts` – rene funksjoner over prognosene.
 - `lib/data.ts`, `lib/use-data.ts` – datalasting.
 - `lib/format.ts` – all tallformatering. Ingen komponent formaterer selv.

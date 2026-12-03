@@ -22,8 +22,9 @@
 >   bare for modellen. Fylt prikk = traff, tom ring = bom; ingen rødfarge. Alle
 >   farger står i `app/globals.css`. Ingen NHL-logoer.
 > - **Bevegelse:** rullingen bestemmer når en overgang skjer, men den spilles
->   ferdig. Ingen mellomtilstand å stoppe i. Under 700 px og med redusert
->   bevegelse står alt stille.
+>   ferdig. Ingen mellomtilstand å stoppe i. Prikkene og linja er samme strøm: de
+>   går inn i toppen av linja og ut av enden, og samme vei tilbake. Under 700 px og
+>   med redusert bevegelse står alt stille.
 
 Les dette FØRST. Det overstyrer alt annet ved konflikt, bortsett fra der det
 eksplisitt peker videre til handoffen.

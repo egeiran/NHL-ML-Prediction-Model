@@ -143,6 +143,7 @@ test('kveldslinja går gjennom hver kamp', () => {
     const { sti, høyde } = P.kveldslinje([40, 61], 190, 110);
     assert.equal(høyde, 600);
     assert.ok(sti.startsWith('M81 0') && sti.includes(' 40 205') && sti.includes(' 61 395') && sti.endsWith('55.5 600'));
+    assert.ok(P.kveldslinje([40], 190, 110, 84.2).sti.startsWith('M84.2 0 C84.2 '));
 });
 
 test('prikkene finner en rute når antallet ikke er likt', () => {

@@ -8,10 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "npm run test:analysis && npm run test:format && npm run test:prognoser",
+    "test": "npm run test:analysis && npm run test:format && npm run test:prognoser && npm run test:strom",
     "test:analysis": "node --experimental-strip-types lib/analysis.test.mjs",
     "test:format": "node --experimental-strip-types lib/format.test.mjs",
-    "test:prognoser": "node --experimental-strip-types lib/prognoser.test.mjs"
+    "test:prognoser": "node --experimental-strip-types lib/prognoser.test.mjs",
+    "test:strom": "node --experimental-strip-types lib/strom.test.mjs"
   },
   "dependencies": {
     "next": "^15.1.0",

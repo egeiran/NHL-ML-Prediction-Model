@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Hero } from '@/components/ui/Hero';
 import { Tilstand } from '@/components/ui/Tilstand';
@@ -37,18 +37,38 @@ export function Kveld() {
     const maske = useRef<HTMLDivElement>(null);
     const kamperRef = useRef<HTMLElement>(null);
     const sti = useRef<SVGPathElement>(null);
+    const lerret = useRef<HTMLCanvasElement>(null);
     const rute = useRef<HTMLDivElement>(null);
+    const [start, setStart] = useState<number>();
 
     const data = prognoser.data;
     const klar = data !== null && (treff.data !== null || treff.feil);
     const kveld = data ? nesteKveld(data.upcoming, data.next_days, nå) : null;
     const ferdige = data ? sammenlignbare(data.rows) : [];
 
+    // Linja starter rett under haka på masken.
+    useLayoutEffect(() => {
+        const r = rot.current;
+        if (!klar || !r) return;
+        const mål = () => {
+            const m = maske.current?.getBoundingClientRect();
+            const l = sti.current?.ownerSVGElement?.getBoundingClientRect();
+            if (!m || !l?.width) return;
+            const hake = m.left + MASKE[0][0] * m.width - l.left;
+            setStart(Math.round(Math.max(2, Math.min(98, (100 * hake) / l.width)) * 10) / 10);
+        };
+        mål();
+        const observatør = new ResizeObserver(mål);
+        observatør.observe(r);
+        return () => observatør.disconnect();
+    }, [klar]);
+
     useEffect(() => {
-        if (!klar || !rot.current || !maske.current) return;
+        if (!klar || !rot.current || !maske.current || !lerret.current) return;
         return startOvergang({
             rot: rot.current,
             maske: maske.current,
+            lerret: lerret.current,
             sti: sti.current,
             kamper: kamperRef.current,
             rute: rute.current,
@@ -92,9 +112,10 @@ export function Kveld() {
                     {kamper.map((k) => (
                         <Kamprad key={k.game_id} kamp={k} spill={spill.get(k.game_id)} mange={kamper.length > MANGE} />
                     ))}
-                    <Linje kamper={kamper} stiRef={sti} />
+                    <Linje kamper={kamper} start={start} stiRef={sti} />
                 </section>
             ) : null}
+            <canvas ref={lerret} aria-hidden="true" className={styles.lerret} />
             {treff.data && ferdige.length ? (
                 <Sesongen
                     rader={ferdige}
@@ -160,9 +181,11 @@ function utfall(spill: Spill, kamp: Prognose): string {
 
 function Linje({
     kamper,
+    start,
     stiRef,
 }: {
     kamper: readonly Prognose[];
+    start?: number;
     stiRef: React.RefObject<SVGPathElement | null>;
 }) {
     const radHøyde = kamper.length > MANGE ? 92 : 190;
@@ -170,6 +193,7 @@ function Linje({
         kamper.map((k) => prosenter(k).away),
         radHøyde,
         110,
+        start,
     );
     return (
         <svg viewBox={`0 0 100 ${høyde}`} preserveAspectRatio="none" aria-hidden="true" className={styles.linje}>
