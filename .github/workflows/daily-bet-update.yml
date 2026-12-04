@@ -31,8 +31,6 @@ jobs:
       # så 0.15 ville bare målt hvor høyt modellen tør å gå. Se PROBLEMS.md.
       NHL_DRAW_VALUE_MIN: "0.30"
       NHL_MAX_ODDS: "4.0"
-      # Satt når closing-odds.yml starter jobben på nytt (odds_retry.py).
-      NHL_RETRY_RUN: ${{ inputs.retry && '1' || '' }}
     steps:
       # Grentippen, ikke commiten som startet kjøringen: en planlagt kjøring som
       # venter i bet-ledger-køen, og enhver re-run, får ellers en SHA som
@@ -72,8 +70,13 @@ jobs:
         continue-on-error: true
         run: python update_a7_ratings.py
 
+      # NHL_RETRY_RUN er satt når closing-odds.yml starter jobben på nytt
+      # (odds_retry.py). Bare her: på jobben ville testene arvet den og testet
+      # omkjøringen i stedet for vanlig kjøring (run 47323452052, 4. des).
       - name: Run daily bet update
         working-directory: NHL
+        env:
+          NHL_RETRY_RUN: ${{ inputs.retry && '1' || '' }}
         run: |
           python bet_tracker.py
 
