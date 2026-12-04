@@ -698,6 +698,16 @@ def test_retry_never_pushes_out_a_waiting_run():
             assert odds_retry.blocked_by(runs, NOW)
 
 
+def test_only_the_bet_step_sees_the_retry_flag():
+    """Satt på hele jobben ville eksporttestene kjørt i omkjøringsmodus og feilet."""
+    text = (BASE_DIR.parent / ".github" / "workflows" / "daily-bet-update.yml").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    hits = [i for i, line in enumerate(lines) if "NHL_RETRY_RUN:" in line]
+    assert len(hits) == 1, hits
+    steps = [line.strip() for line in lines[: hits[0]] if line.strip().startswith("- name:")]
+    assert steps and steps[-1] == "- name: Run daily bet update", steps[-1:] or "satt på jobben"
+
+
 def test_workflows_add_no_ignored_files():
     """`git add` stopper hele committen hvis én av filene er ignorert."""
     root = BASE_DIR.parent

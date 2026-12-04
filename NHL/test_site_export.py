@@ -40,6 +40,8 @@ import numpy as np
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
+# bet_tracker leser omkjøringsflagget når den lastes. Testene gjelder vanlig kjøring.
+os.environ.pop("NHL_RETRY_RUN", None)
 
 import report_service as rs  # noqa: E402
 
