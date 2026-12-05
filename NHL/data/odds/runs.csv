@@ -93,3 +93,4 @@ run_at,job,nt_status,nt_events,nt_markets_ok,nt_markets_failed,nt_unclassified,s
 2026-12-04T12:36:25Z,daily,ok,4,4,0,246,ok,4,4,481,19,4,0,12,
 2026-12-04T16:51:54Z,daily,ok,4,4,0,266,ok,4,4,479,21,0,0,0,
 2026-12-04T23:29:50Z,closing,ok,4,4,0,280,ok,4,4,478,22,,,,
+2026-12-05T02:05:05Z,closing,ok,5,5,0,297,ok,8,5,477,23,,,,
