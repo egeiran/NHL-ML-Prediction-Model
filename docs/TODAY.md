@@ -1,6 +1,6 @@
 # Value Bets for 2026-12-06
 
-Generated at 2026-12-06 09:31 UTC
+Generated at 2026-12-06 16:59 UTC
 Data window: 2026-12-06 (days_ahead=0)
 Min EV threshold: 0.15
 Max odds: 4.00
