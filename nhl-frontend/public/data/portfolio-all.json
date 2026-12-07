@@ -6,7 +6,7 @@
   ],
   "all_time": {
     "total_bets": 206,
-    "profit": -1070.0
+    "profit": -1170.0
   },
   "timeseries": [
     {
@@ -1134,25 +1134,25 @@
     {
       "date": "2026-12-07",
       "invested": 100.0,
-      "value": -1070.0,
+      "value": -1170.0,
       "settled_return": 19430.0,
-      "open_stake": 100.0,
+      "open_stake": 0,
       "bets_placed": 1,
       "bets_won": 0,
-      "bets_settled": 0,
-      "open_bets": 1
+      "bets_settled": 1,
+      "open_bets": 0
     }
   ],
   "summary": {
     "total_bets": 206,
-    "open_bets": 1,
+    "open_bets": 0,
     "total_staked": 20600.0,
     "settled_return": 19430.0,
-    "current_value": -1070.0,
-    "open_stake": 100.0,
-    "profit": -1070.0,
-    "roi": -0.052,
-    "win_rate": 0.322
+    "current_value": -1170.0,
+    "open_stake": 0,
+    "profit": -1170.0,
+    "roi": -0.057,
+    "win_rate": 0.32
   },
   "bets": [
     {
@@ -8753,12 +8753,12 @@
       "implied_prob": 0.47619,
       "value": 0.15071,
       "stake": 100.0,
-      "status": "pending",
+      "status": "lost",
       "payout": 0.0,
-      "profit": 0.0,
-      "actual_outcome": "",
+      "profit": -100.0,
+      "actual_outcome": "draw",
       "created_at": "2026-12-07T10:32:43.129937",
-      "updated_at": "2026-12-07T10:32:43.129937",
+      "updated_at": "2026-12-07T21:41:23.443752",
       "odds_home": 2.8,
       "odds_draw": 4.1,
       "odds_away": 2.1,

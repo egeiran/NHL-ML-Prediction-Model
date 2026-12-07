@@ -1,12 +1,12 @@
-# Value Bets for 2026-12-07
+# Value Bets for 2026-12-08
 
-Generated at 2026-12-07 10:34 UTC
-Data window: 2026-12-07 (days_ahead=0)
+Generated at 2026-12-07 21:43 UTC
+Data window: 2026-12-08 (days_ahead=3)
 Min EV threshold: 0.15
 Max odds: 4.00
-Games scanned: 1 | Value bets: 1
+Games scanned: 3 | Value bets: 0
 Source: Norsk Tipping odds + NHL model (same logic as /value-report).
 
-| Date       | Matchup    | Selection   |   Model Probability |   Market Odds |   Implied Prob |   Expected Value |
-|------------|------------|-------------|---------------------|---------------|----------------|------------------|
-| 2026-12-07 | NYI vs COL | COL         |               0.548 |         2.100 |          0.476 |            0.151 |
+Note: primary window empty; used fallback horizon (3 days ahead).
+
+_Ingen value-bets over terskel i denne perioden._
