@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T08:15:19.908782+00:00",
+  "generated_at": "2026-12-12T01:24:38.768880+00:00",
   "config": {
     "base_rating": 1500.0,
     "home_advantage": 50.0,
@@ -13,7 +13,7 @@
     "n_games": 30115,
     "source": "game.csv + api-web.nhle.com (club-schedule-season)",
     "through": "2026-12-10",
-    "updated_at": "2026-12-11T08:13:30Z"
+    "updated_at": "2026-12-12T01:22:44Z"
   },
   "display_keys": true,
   "ratings": {
