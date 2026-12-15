@@ -6,7 +6,7 @@
   ],
   "all_time": {
     "total_bets": 207,
-    "profit": -1170.0
+    "profit": -1270.0
   },
   "timeseries": [
     {
@@ -199,25 +199,25 @@
     {
       "date": "2026-12-15",
       "invested": 100.0,
-      "value": -1730.0,
+      "value": -1830.0,
       "settled_return": 670.0,
-      "open_stake": 100.0,
+      "open_stake": 0,
       "bets_placed": 1,
       "bets_won": 0,
-      "bets_settled": 0,
-      "open_bets": 1
+      "bets_settled": 1,
+      "open_bets": 0
     }
   ],
   "summary": {
     "total_bets": 25,
-    "open_bets": 1,
+    "open_bets": 0,
     "total_staked": 2500.0,
     "settled_return": 670.0,
-    "current_value": -1730.0,
-    "open_stake": 100.0,
-    "profit": -1730.0,
-    "roi": -0.692,
-    "win_rate": 0.125
+    "current_value": -1830.0,
+    "open_stake": 0,
+    "profit": -1830.0,
+    "roi": -0.732,
+    "win_rate": 0.12
   },
   "bets": [
     {
@@ -1265,12 +1265,12 @@
       "implied_prob": 0.4878,
       "value": 0.22907,
       "stake": 100.0,
-      "status": "pending",
+      "status": "lost",
       "payout": 0.0,
-      "profit": 0.0,
-      "actual_outcome": "",
+      "profit": -100.0,
+      "actual_outcome": "draw",
       "created_at": "2026-12-13T23:41:04.729190",
-      "updated_at": "2026-12-13T23:41:04.729190",
+      "updated_at": "2026-12-15T04:53:40.937278",
       "odds_home": 2.05,
       "odds_draw": 3.95,
       "odds_away": 2.9,
@@ -1290,10 +1290,10 @@
       "model": "A7",
       "game_id": "2026020534",
       "pick": "home",
-      "winner": null,
-      "home_goals": null,
-      "away_goals": null,
-      "decided_in": null
+      "winner": "away",
+      "home_goals": 2,
+      "away_goals": 3,
+      "decided_in": "OT"
     }
   ]
 }
