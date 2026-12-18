@@ -160,3 +160,4 @@ run_at,job,nt_status,nt_events,nt_markets_ok,nt_markets_failed,nt_unclassified,s
 2026-12-17T20:44:38Z,closing,ok,9,9,0,539,ok,9,9,404,96,,,,
 2026-12-17T23:04:25Z,closing,ok,9,9,0,543,ok,9,9,403,97,,,,
 2026-12-18T01:43:33Z,closing,ok,7,7,0,66,ok,14,7,402,98,,,,
+2026-12-18T07:10:55Z,closing,ok,8,8,0,119,ok,8,8,401,99,,,,
