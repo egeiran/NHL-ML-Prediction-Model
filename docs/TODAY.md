@@ -1,7 +1,7 @@
-# Value Bets for 2026-12-19
+# Value Bets for 2026-12-20
 
-Generated at 2026-12-19 14:02 UTC
-Data window: 2026-12-19 (days_ahead=0)
+Generated at 2026-12-20 14:20 UTC
+Data window: 2026-12-20 (days_ahead=0)
 Min EV threshold: 0.15
 Max odds: 4.00
 Games scanned: 3 | Value bets: 0
