@@ -1,10 +1,10 @@
-# Value Bets for 2026-12-20
+# Value Bets for 2026-12-21
 
-Generated at 2026-12-20 14:20 UTC
-Data window: 2026-12-20 (days_ahead=0)
+Generated at 2026-12-21 17:49 UTC
+Data window: 2026-12-21 (days_ahead=0)
 Min EV threshold: 0.15
 Max odds: 4.00
-Games scanned: 3 | Value bets: 0
+Games scanned: 1 | Value bets: 0
 Source: Norsk Tipping odds + NHL model (same logic as /value-report).
 
 _Ingen value-bets over terskel i denne perioden._
