@@ -198,3 +198,4 @@ run_at,job,nt_status,nt_events,nt_markets_ok,nt_markets_failed,nt_unclassified,s
 2026-12-25T08:04:43Z,closing,ok,0,0,0,0,no_games,0,0,,,,,,
 2026-12-25T15:39:20Z,daily,ok,11,11,0,285,ok,11,11,372,128,0,0,0,
 2026-12-25T21:32:32Z,closing,ok,0,0,0,0,no_games,0,0,,,,,,
+2026-12-25T23:33:54Z,closing,ok,1,1,0,47,ok,1,1,371,129,,,,
