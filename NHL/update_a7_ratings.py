@@ -4,7 +4,8 @@ Holder ratingene bak A7 (models/a7_ratings.json) à jour. Kjøres av dagsjobben 
 bet_tracker.py.
 
 Henter alle kampene etter `base` på nytt, vanligvis en uke, lenger når tilstanden
-er gammel: kampprogrammet fra api-web.nhle.com og to rapporter fra api.nhle.com.
+er gammel: kampprogrammet, og målene og keeperne kamp for kamp, fra
+api-web.nhle.com.
 Alt kontrolleres mot programmet (utils/a7.py). Stemmer noe ikke, skrives
 ingenting, og steget feiler: dagsjobben går videre på gårsdagens ratinger og blir
 rød til slutt. Sida sier selv fra når ratingene er mer enn tre dager bak.
@@ -22,7 +23,7 @@ from __future__ import annotations
 import argparse
 import sys
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 import predictions_log
 from live import nhl_stats
@@ -37,17 +38,13 @@ def game_day(now: datetime) -> date:
 
 
 def update(state: Dict[str, Any], now: datetime, skip: Sequence[int] = (),
-           fetch_schedule=None, fetch_report=None) -> Dict[str, Any]:
+           fetch_schedule=None, fetch_games=None) -> Dict[str, Any]:
     """Ny tilstand. Henter bare; skriver ingenting."""
     today, start = game_day(now), a7.window_start(state)
     schedule = (fetch_schedule or predictions_log.fetch_schedule)(start, today, game_types=GAME_TYPES)
-    goal_rows: List[Dict[str, Any]] = []
-    goalie_rows: List[Dict[str, Any]] = []
-    for kind in GAME_TYPES:
-        # Uten ferdige kamper av typen er det ingenting å hente.
-        if any(g["game_type"] == kind and g["final"] for g in schedule):
-            goal_rows += (fetch_report or nhl_stats.fetch)(nhl_stats.GOALS, start, today, kind)
-            goalie_rows += (fetch_report or nhl_stats.fetch)(nhl_stats.GOALIES, start, today, kind)
+    skipped = {*map(str, skip), *(state.get("skipped") or {})}
+    games = [g["game_id"] for g in schedule if g["final"] and str(g["game_id"]) not in skipped]
+    goal_rows, goalie_rows = (fetch_games or nhl_stats.fetch)(games)
     return a7.update_state(
         state, schedule, goal_rows, goalie_rows, today,
         updated_at=now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), skip=skip,

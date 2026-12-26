@@ -1,32 +1,26 @@
 # live/nhl_stats.py
 """
-Lagtall per kamp fra NHLs stats-API (api.nhle.com/stats/rest), til ratingene bak
-A7. Sekvensielt, under to kall i sekundet, og stopp når APIet sier nei.
+Lagtall per kamp fra api-web.nhle.com, til ratingene bak A7. To kall per kamp:
+keeperne fra `boxscore` og målene fra `play-by-play`. Sekvensielt, med pause
+mellom kallene, og stopp når APIet sier nei.
 
-APIet gir 100 rader per side uansett hva man ber om. `total` sier hvor mange
-rader som finnes, og svaret godtas bare når alle er hentet.
+Til 16. desember 2026 kom tallene fra to rapporter på api.nhle.com/stats/rest.
+Siden har den svart 400 på alle spørringer med dato, sesong eller kamp-id. Radene
+her har de samme feltene som rapportene, så kontrollene i utils/a7.py er de samme.
 """
 from __future__ import annotations
 
-import json
 import time
-from datetime import date
-from typing import Any, Dict, List
-from urllib.parse import quote
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
-BASE = "https://api.nhle.com/stats/rest/en"
-PAGE = 100
-MIN_GAP = 0.6  # sekunder mellom kallene
+BASE = "https://api-web.nhle.com/v1/gamecenter"
+MIN_GAP = 0.3  # sekunder mellom kallene
 TIMEOUT = 20
 MAX_TRIES = 3
 MAX_WAIT = 30.0
-MAX_PAGES = 60  # en hel sesong er ca. 30
 USER_AGENT = "python-requests"
-
-GOALS = ("team/goalsagainstbystrength", "teamId")
-GOALIES = ("goalie/savesByStrength", "playerId")
 
 _last = [0.0]
 
@@ -39,7 +33,9 @@ class Blocked(StatsError):
     """401 eller 403. Da spørres det ikke mer."""
 
 
-def _get(url: str) -> Dict[str, Any]:
+def _get(path: str) -> Optional[Dict[str, Any]]:
+    """Svaret, eller None når NHL ikke har siden (404)."""
+    url = f"{BASE}/{path}"
     for attempt in range(1, MAX_TRIES + 1):
         wait = MIN_GAP - (time.monotonic() - _last[0])
         if wait > 0:
@@ -53,47 +49,92 @@ def _get(url: str) -> Dict[str, Any]:
             time.sleep(2.0 * attempt)
             continue
         if r.status_code in (401, 403):
-            raise Blocked(f"{r.status_code} fra {BASE}")
+            raise Blocked(f"{r.status_code} fra {url}")
         if r.status_code == 429 or r.status_code >= 500:
             if attempt == MAX_TRIES:
-                raise StatsError(f"{r.status_code} fra {BASE}")
+                raise StatsError(f"{r.status_code} fra {url}")
             try:
                 pause = float(r.headers.get("Retry-After", ""))
             except (TypeError, ValueError):
                 pause = 5.0 * attempt
             time.sleep(max(0.0, min(pause, MAX_WAIT)))
             continue
+        if r.status_code == 404:
+            return None
         if r.status_code != 200:
-            raise StatsError(f"{r.status_code} fra {BASE}")
+            # Teksten sier hva APIet ikke godtok. Uten den sto det bare «400» i loggen.
+            raise StatsError(f"{r.status_code} fra {url}: {str(r.text)[:200]}")
         try:
             body = r.json()
         except ValueError as exc:
             raise StatsError("svaret er ikke JSON") from exc
-        if not isinstance(body, dict) or not isinstance(body.get("data"), list) \
-                or not isinstance(body.get("total"), int):
-            raise StatsError("svaret mangler data eller total")
+        if not isinstance(body, dict):
+            raise StatsError(f"uventet svar fra {url}")
         return body
     raise StatsError("ga opp")  # nås ikke
 
 
-def fetch(report: tuple, first: date, last: date, game_type: int, get=None) -> List[Dict[str, Any]]:
-    """Alle radene i `report` for kampene fra og med `first` til og med `last`."""
-    path, id_col = report
-    sort = quote(json.dumps([{"property": "gameId", "direction": "ASC"}, {"property": id_col, "direction": "ASC"}]))
-    cond = quote(f'gameTypeId={game_type} and gameDate>="{first.isoformat()}" and gameDate<="{last.isoformat()}"')
-    rows: List[Dict[str, Any]] = []
-    total = None
-    for page in range(MAX_PAGES):
-        body = (get or _get)(
-            f"{BASE}/{path}?isAggregate=false&isGame=true&sort={sort}&start={page * PAGE}&limit={PAGE}"
-            f"&cayenneExp={cond}"
-        )
-        if total is not None and body["total"] != total:
-            raise StatsError(f"{path}: antallet endret seg underveis ({total} til {body['total']})")
-        total = body["total"]
-        rows += body["data"]
-        if len(rows) >= total or not body["data"]:
-            break
-    if len(rows) != total:
-        raise StatsError(f"{path}: {len(rows)} av {total} rader")
+def _shots(value: Any) -> int:
+    """Skuddene i «redninger/skudd»."""
+    return int(str(value).split("/")[1])
+
+
+def _goal_rows(gid: int, plays: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    Én rad per lag med målene det slapp inn, uten straffekonkurransen.
+    `situationCode` er bortekeeper, bortespillere, hjemmespillere, hjemmekeeper.
+    """
+    team = {"H": plays["homeTeam"], "R": plays["awayTeam"]}
+    conceded: Dict[str, List[str]] = {"H": [], "R": []}
+    for p in plays["plays"]:
+        if p["typeDescKey"] != "goal" or p["periodDescriptor"]["periodType"] == "SO":
+            continue
+        scorer = p["details"]["eventOwnerTeamId"]
+        code = str(p["situationCode"])
+        if scorer not in (team["H"]["id"], team["R"]["id"]) or len(code) != 4 or not code.isdigit():
+            raise ValueError("mål uten lag eller situasjon")
+        conceded["R" if scorer == team["H"]["id"] else "H"].append(code)
+    rows = []
+    for side, other, goalie in (("H", "R", 3), ("R", "H", 0)):
+        empty = [c for c in conceded[side] if c[goalie] == "0"]
+        rows.append({
+            "gameId": gid, "teamId": team[side]["id"], "homeRoad": side,
+            "opponentTeamAbbrev": team[other]["abbrev"],
+            "goalsAgainst": len(conceded[side]), "goalsFor": len(conceded[other]),
+            "goalsAgainstEmptyNet": len(empty),
+            "goalsAgainst3On3": sum(c[1:3] == "33" and c[goalie] != "0" for c in conceded[side]),
+        })
     return rows
+
+
+def _goalie_rows(gid: int, box: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Én rad per keeper med skuddene mot."""
+    return [{
+        "gameId": gid, "playerId": g["playerId"], "homeRoad": side,
+        "evShotsAgainst": _shots(g["evenStrengthShotsAgainst"]),
+        "ppShotsAgainst": _shots(g["powerPlayShotsAgainst"]),
+        "shShotsAgainst": _shots(g["shorthandedShotsAgainst"]),
+        "shotsAgainst": g["shotsAgainst"],
+    } for side, key in (("H", "homeTeam"), ("R", "awayTeam")) for g in box["playerByGameStats"][key]["goalies"]]
+
+
+def fetch(game_ids: Iterable[Any],
+          get: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
+          ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    (målradene, keeperradene) for de ferdige kampene i `game_ids`. En kamp som
+    mangler, eller ikke er ferdig ført, får ingen rader: da venter den i
+    utils/a7.py mens de andre går videre. Svarer ikke APIet, stopper alt.
+    """
+    goal_rows: List[Dict[str, Any]] = []
+    goalie_rows: List[Dict[str, Any]] = []
+    for gid in map(int, game_ids):
+        box, plays = (get or _get)(f"{gid}/boxscore"), (get or _get)(f"{gid}/play-by-play")
+        try:
+            goals, goalies = _goal_rows(gid, plays), _goalie_rows(gid, box)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            print(f"[WARN] kamp {gid} er ikke (ferdig) ført hos NHL: {type(exc).__name__}: {exc}")
+            continue
+        goal_rows += goals
+        goalie_rows += goalies
+    return goal_rows, goalie_rows

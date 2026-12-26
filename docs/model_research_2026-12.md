@@ -112,6 +112,8 @@ A7n var en nedskalering jeg kjørte etter at A7 var låst, så den er utforskend
 
 ## Produksjon
 
+**Oppdatert 26. desember:** Fra 17. desember svarer endepunktet under 400 på alt med dato, sesong eller kamp-id (første punkt under *Risiko*). Ratingene hentes nå kamp for kamp fra `api-web.nhle.com` (`live/nhl_stats.py`). Spilt av på de 162 kampene fra 24. november til 15. desember gir det samme målrating for alle lag, og samme skuddrating for alle unntatt to, der ett skudd i én kamp skiller. `research_fetch.py`, som treningen bruker, henter fortsatt fra det gamle endepunktet.
+
 **Endepunkt.** `https://api.nhle.com/stats/rest/en/{team/goalsagainstbystrength | goalie/savesByStrength}?isAggregate=false&isGame=true&sort=[{"property":"gameId","direction":"ASC"},{"property":"teamId|playerId","direction":"ASC"}]&start=0&limit=100&cayenneExp=gameTypeId=2 and gameDate>="ÅÅÅÅ-MM-DD" and gameDate<="ÅÅÅÅ-MM-DD"` (URL-kodet, ingen nøkkel). Svaret har `total` og `data`; bla med `start` til `total` er nådd.
 
 **Data per dag.** A7: `team/goalsagainstbystrength` (1 side for et vindu på noen dager) og `goalie/savesByStrength` (1–2 sider). A7n: bare keeperrapporten. Med et vindu på 7 døgn (retter opp tapte dager og rettelser fra NHL) blir det ca. fire kall for A7 og to for A7n, på `api.nhle.com/stats/rest/en`, til sammen noen sekunder. Dagens jobb gjør alt 224 kall bare for Elo (7 sesonger × 32 lag). Sluttspill: samme endepunkt, `gameTypeId=3`, én side per rapport per sesong.

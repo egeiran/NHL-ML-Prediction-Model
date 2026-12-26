@@ -176,8 +176,8 @@ borteseier etter ordinær tid. Fire features:
   Kampene i samme døgn ser ikke hverandre. Før lagets første kamp i en ny sesong
   ganges ratingen med 0,65 (mål) og 0,50 (skudd). Sluttspillet teller i ratingene,
   men modellen er trent på grunnserien.
-- **Daglig oppdatering:** `update_a7_ratings.py` henter kampprogrammet og to
-  rapporter fra NHL (`goalsagainstbystrength`, `savesByStrength`) for den siste uka,
+- **Daglig oppdatering:** `update_a7_ratings.py` henter kampprogrammet, og målene
+  og keeperne for hver kamp (`play-by-play`, `boxscore`) fra NHL, for den siste uka,
   lenger når fila er gammel, og spiller kampene av på nytt fra et bilde av ratingene
   fra før vinduet. Da er den idempotent, og rettelser hos NHL kommer med. Alt
   kontrolleres mot resultatene. Stemmer noe ikke, skrives ingenting, dagsjobben går

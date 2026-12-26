@@ -85,6 +85,12 @@ def answers(games, first, last):
             [copy.deepcopy(r) for g in mine for r in g[2]])
 
 
+def rows_for(games, ids):
+    """Lagradene og keeperradene for kampene det spørres om, som `nhl_stats.fetch`."""
+    mine = [games[int(i)] for i in ids]
+    return [copy.deepcopy(r) for g in mine for r in g[1]], [copy.deepcopy(r) for g in mine for r in g[2]]
+
+
 def seed():
     """Startpunkt: alle lagene kjent, ingen kamper i vinduet."""
     base = a7.Ratings()
@@ -460,8 +466,8 @@ def test_the_updater_says_what_is_waiting_and_left_out(tmp: Path):
     a7.save_state(seed(), path)
     text = []
 
-    def report(kind, first, last, game_type):
-        return answers(games, first, last)[1 if kind is nhl_stats.GOALS else 2]
+    def report(ids):
+        return rows_for(games, ids)
 
     def call():
         code = up.main([])
@@ -664,9 +670,9 @@ def test_updater_writes_or_leaves_the_file_alone(tmp: Path):
         assert game_types == (2, 3)
         return answers(games, first, last)[0]
 
-    def report(kind, first, last, game_type):
-        asked.append((kind[0], game_type))
-        return answers(games, first, last)[1 if kind is nhl_stats.GOALS else 2]
+    def report(ids):
+        asked.append(sorted(map(int, ids)))
+        return rows_for(games, ids)
 
     def down(*args, **kwargs):
         raise nhl_stats.StatsError("503")
@@ -676,14 +682,14 @@ def test_updater_writes_or_leaves_the_file_alone(tmp: Path):
         "programmet nede": (down, report),
         "rapportene nede": (schedule, down),
         "stengt ute": (schedule, lambda *a: (_ for _ in ()).throw(nhl_stats.Blocked("403"))),
-        "tomme rapporter": (schedule, lambda *a: []),
-        "tull": (schedule, lambda *a: [{"hei": 1}]),
+        "tomme rapporter": (schedule, lambda *a: ([], [])),
+        "tull": (schedule, lambda *a: ([{"hei": 1}], [{"hei": 1}])),
     }
     for name, (s, r) in broken.items():
         assert with_updater(path, s, r, lambda: up.main([])) == 1, name
         assert path.read_bytes() == empty, name
     assert with_updater(path, schedule, report, lambda: up.main([])) == 0
-    assert set(asked) == {(nhl_stats.GOALS[0], 2), (nhl_stats.GOALIES[0], 2)}, "ingen sluttspillkamper, ingen kall"
+    assert asked == [sorted(games)], "hver ferdige kamp én gang"
     first = json.loads(path.read_text())
     assert first["through"] == "2026-11-07"
     assert with_updater(path, schedule, report, lambda: up.main([])) == 0
@@ -694,10 +700,27 @@ def test_updater_writes_or_leaves_the_file_alone(tmp: Path):
     assert path.read_bytes() == written
 
 
+def test_skipped_and_unfinished_games_are_not_fetched():
+    """En kamp som er hoppet over, kan ha et svar som velter alt. Den hentes ikke, heller ikke neste dag."""
+    games = league(3)
+    first, second, open_game = sorted(games)[:3]
+    sched = [{**g[0], "final": gid != open_game} for gid, g in games.items()]
+    state, asked = {**seed(), "skipped": {str(first): "2026-11-01"}}, []
+
+    def report(ids):
+        asked.extend(map(int, ids))
+        return rows_for(games, ids)
+
+    now = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
+    new = up.update(state, now, [second], lambda *a, **k: sched, report)
+    assert set(asked) == set(games) - {first, second, open_game}
+    assert set(new["skipped"]) == {str(first), str(second)} and str(open_game) in new["waiting"]
+
+
 def test_no_games_is_not_an_error(tmp: Path):
     path = tmp / "r.json"
     a7.save_state(seed(), path)
-    assert with_updater(path, lambda *a, **k: [], lambda *a: [], lambda: up.main([])) == 0
+    assert with_updater(path, lambda *a, **k: [], lambda ids: rows_for({}, ids), lambda: up.main([])) == 0
     assert json.loads(path.read_text())["current"] == seed()["current"]
 
 
@@ -706,6 +729,7 @@ def test_no_games_is_not_an_error(tmp: Path):
 class Response:
     def __init__(self, body=None, status=200, headers=None):
         self.status_code, self._body, self.headers = status, body, headers or {}
+        self.text = json.dumps(body)
 
     def json(self):
         if self._body is None:
@@ -732,24 +756,68 @@ def with_requests(replies, call):
         nhl_stats.requests.get, nhl_stats.time.sleep = saved
 
 
-def fetch():
-    return nhl_stats.fetch(nhl_stats.GOALS, date(2026, 11, 1), date(2026, 11, 8), 2)
+HOME, AWAY = {"id": 1, "abbrev": "NJD"}, {"id": 17, "abbrev": "DET"}
 
 
-def test_fetch_pages_until_total():
-    page = lambda n, total: Response({"data": [{"gameId": i} for i in range(n)], "total": total})  # noqa: E731
-    rows, asked, slept = with_requests([page(100, 250), page(100, 250), page(50, 250)], fetch)
-    assert len(rows) == 250 and [f"start={s}" in u for (u, _), s in zip(asked, (0, 100, 200))] == [True] * 3
-    assert all("limit=100" in u and u.startswith("https://api.nhle.com/stats/rest/") for u, _ in asked)
-    assert {h["User-Agent"] for _, h in asked} == {"python-requests"}
-    assert len(slept) >= 2 and min(slept) > 0.5, "under to kall i sekundet"
-    assert with_requests([page(0, 0)], fetch)[0] == []
-    for replies in ([page(100, 250), page(100, 251)], [page(100, 250), page(0, 250)], [page(60, 50)]):
-        raises(nhl_stats.StatsError, lambda r=replies: with_requests(r, fetch))
+def goal(team, code, period="REG"):
+    return {"typeDescKey": "goal", "situationCode": code, "periodDescriptor": {"periodType": period},
+            "details": {"eventOwnerTeamId": team["id"]}}
+
+
+def plays(*goals):
+    return {"homeTeam": HOME, "awayTeam": AWAY, "plays": [{"typeDescKey": "faceoff"}, *goals]}
+
+
+def goalie(player, ev, pp="1/2", sh="0/1"):
+    shots = sum(int(x.split("/")[1]) for x in (ev, pp, sh))
+    return {"playerId": player, "evenStrengthShotsAgainst": ev, "powerPlayShotsAgainst": pp,
+            "shorthandedShotsAgainst": sh, "shotsAgainst": shots}
+
+
+def box(home, away):
+    return {"playerByGameStats": {"homeTeam": {"goalies": home}, "awayTeam": {"goalies": away}}}
+
+
+BOX = box([goalie(1, "17/18"), goalie(2, "0/0", "0/0", "0/0")], [goalie(3, "20/22")])
+
+
+def fetch(gid=2026020001):
+    return nhl_stats.fetch([gid])
+
+
+def test_fetch_reads_goals_and_shots():
+    # Hjemme: 5 mot 5, i tomt mål (bortekeeperen ute) og 3 mot 3. Borte: med egen keeper
+    # ute, i overtall og på straffeslag. Straffekonkurransen teller ikke.
+    pbp = plays(goal(HOME, "1551"), goal(HOME, "0651"), goal(HOME, "1331", "OT"),
+                goal(AWAY, "0651"), goal(AWAY, "1541"), goal(AWAY, "0101"), goal(HOME, "1010", "SO"))
+    (goals, goalies), asked, slept = with_requests([Response(BOX), Response(pbp)], fetch)
+    assert [u for u, _ in asked] == [f"https://api-web.nhle.com/v1/gamecenter/2026020001/{x}"
+                                     for x in ("boxscore", "play-by-play")]
+    assert {h["User-Agent"] for _, h in asked} == {"python-requests"} and slept and max(slept) <= nhl_stats.MIN_GAP
+    by_side = {g["homeRoad"]: g for g in goals}
+    fields = ("goalsAgainst", "goalsFor", "goalsAgainstEmptyNet", "goalsAgainst3On3", "opponentTeamAbbrev")
+    assert [by_side["R"][k] for k in fields] == [3, 3, 1, 1, "NJD"]
+    assert [by_side["H"][k] for k in fields] == [3, 3, 0, 0, "DET"]
+    a7.check_result({"game_id": 2026020001, "home_abbr": "NJD", "away_abbr": "DET", "home_goals": 4,
+                     "away_goals": 3, "decided_in": "SO"}, goals)
+    assert a7.observe(2026020001, goals, goalies) == (1.0 - 3.0, (22 - 18) / (22 + 18))
+
+
+def test_a_game_that_is_not_recorded_gets_no_rows():
+    """Den ene kampen mangler. De andre skal med, så a7 kan la den vente."""
+    good = [Response(BOX), Response(plays(goal(HOME, "1551")))]
+    broken_goal = goal(HOME, "1551")
+    del broken_goal["situationCode"]
+    for bad in ([Response({}, status=404)] * 2, [Response({}), good[1]], [good[0], Response({})],
+                [good[0], Response(plays(broken_goal))], [good[0], Response(plays(goal(HOME, "")))],
+                [good[0], Response(plays(goal({"id": 99}, "1551")))], [Response(box([goalie(1, "17/18")], [{}])), good[1]]):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            (goals, goalies), _, _ = with_requests([*bad, *good], lambda: nhl_stats.fetch([2026020001, "2026020002"]))
+        assert {r["gameId"] for r in goals + goalies} == {2026020002} and "kamp 2026020001" in out.getvalue()
+    assert with_requests([good[0]], lambda: nhl_stats.fetch([]))[:2] == (([], []), [])
 
 
 def test_fetch_stops_when_refused_and_retries_when_busy():
-    good = Response({"data": [], "total": 0})
     for status in (401, 403):
         asked = []
         saved = nhl_stats.requests.get
@@ -759,13 +827,14 @@ def test_fetch_stops_when_refused_and_retries_when_busy():
         finally:
             nhl_stats.requests.get = saved
         assert len(asked) == 1, "ikke ett kall til"
-    rows, asked, slept = with_requests([Response(status=429, headers={"Retry-After": "7"}), good], fetch)
-    assert rows == [] and len(asked) == 2 and 7.0 in slept
-    for bad in (Response(status=503), Response(status=429, headers={"Retry-After": "9999"})):
+    replies = [Response(status=429, headers={"Retry-After": "7"}), Response(BOX), Response(plays(goal(HOME, "1551")))]
+    (goals, _), asked, slept = with_requests(replies, fetch)
+    assert len(goals) == 2 and len(asked) == 3 and 7.0 in slept
+    for bad in (Response(status=503), Response(status=429, headers={"Retry-After": "9999"}), Response(None), Response([])):
         raises(nhl_stats.StatsError, lambda b=bad: with_requests([b], fetch))
-    for body in (Response(status=404), Response(None), Response([]), Response({"data": []}),
-                 Response({"data": {}, "total": 1})):
-        raises(nhl_stats.StatsError, lambda b=body: with_requests([b], fetch))
+    # Grunnen NHL gir, skal stå i loggen.
+    refused = Response({"message": "Unsupported request (GAME_DATE)"}, status=400)
+    assert "GAME_DATE" in raises(nhl_stats.StatsError, lambda: with_requests([refused], fetch))
 
 
 def test_game_day_is_north_american():
