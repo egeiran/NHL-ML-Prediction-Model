@@ -5,7 +5,7 @@
     "2026-27"
   ],
   "all_time": {
-    "total_bets": 207,
+    "total_bets": 208,
     "profit": -1270.0
   },
   "timeseries": [
@@ -206,17 +206,28 @@
       "bets_won": 0,
       "bets_settled": 1,
       "open_bets": 0
+    },
+    {
+      "date": "2026-12-28",
+      "invested": 100.0,
+      "value": -1830.0,
+      "settled_return": 670.0,
+      "open_stake": 100.0,
+      "bets_placed": 1,
+      "bets_won": 0,
+      "bets_settled": 0,
+      "open_bets": 1
     }
   ],
   "summary": {
-    "total_bets": 25,
-    "open_bets": 0,
-    "total_staked": 2500.0,
+    "total_bets": 26,
+    "open_bets": 1,
+    "total_staked": 2600.0,
     "settled_return": 670.0,
     "current_value": -1830.0,
-    "open_stake": 0,
+    "open_stake": 100.0,
     "profit": -1830.0,
-    "roi": -0.732,
+    "roi": -0.704,
     "win_rate": 0.12
   },
   "bets": [
@@ -1294,6 +1305,49 @@
       "home_goals": 2,
       "away_goals": 3,
       "decided_in": "OT"
+    },
+    {
+      "season": "2026-27",
+      "date": "2026-12-28",
+      "event_id": "NYI-OTT-2026-12-28",
+      "start_time": "2026-12-28T01:00:00+01:00",
+      "home_abbr": "NYI",
+      "away_abbr": "OTT",
+      "selection": "home",
+      "odds": 3.1,
+      "model_prob": 0.377,
+      "implied_prob": 0.32258,
+      "value": 0.16957,
+      "stake": 100.0,
+      "status": "pending",
+      "payout": 0.0,
+      "profit": 0.0,
+      "actual_outcome": "",
+      "created_at": "2026-12-27T15:16:27.578049",
+      "updated_at": "2026-12-27T15:16:27.578049",
+      "odds_home": 3.1,
+      "odds_draw": 3.95,
+      "odds_away": 1.82,
+      "model_home_win": 0.377,
+      "model_draw": 0.216,
+      "model_away_win": 0.407,
+      "implied_home_prob": 0.32258,
+      "implied_draw_prob": 0.25316,
+      "implied_away_prob": 0.54945,
+      "value_home": 0.16957,
+      "value_draw": -0.14728,
+      "value_away": -0.25955,
+      "close_odds_home": null,
+      "close_odds_draw": null,
+      "close_odds_away": null,
+      "close_odds_at": "",
+      "model": "A7",
+      "game_id": "2026020617",
+      "pick": "away",
+      "winner": null,
+      "home_goals": null,
+      "away_goals": null,
+      "decided_in": null
     }
   ]
 }
