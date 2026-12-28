@@ -14,11 +14,11 @@ ML-modell for NHL-odds med FastAPI-backend og Next.js-frontend (value-board, por
 
 | Logg | Spill | Resultat | ROI |
 | --- | ---: | ---: | ---: |
-| Portefølje | 25 | -1830 kr | -73.2 % |
-| Skygge (under EV-terskel / odds for høye) | 570 | -9371 kr | -16.4 % |
+| Portefølje | 26 | -1620 kr | -62.3 % |
+| Skygge (under EV-terskel / odds for høye) | 576 | -9351 kr | -16.2 % |
 
-Treffrate 12.0 % · 1 åpne spill · totalt siden start -1270 kr på 208 spill.
-Sluttodds (CLV): snitt +2.4 % på 3 spill – positivt betyr at vi fikk bedre odds enn markedet endte på.
+Treffrate 15.4 % · 0 åpne spill · totalt siden start -1060 kr på 208 spill.
+Sluttodds (CLV): snitt +1.0 % på 4 spill – positivt betyr at vi fikk bedre odds enn markedet endte på.
 <!-- STATUS:END -->
 
 ## 📊 Daglig resultat (siste 5 dager)

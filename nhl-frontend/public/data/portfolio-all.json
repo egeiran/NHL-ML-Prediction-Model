@@ -6,7 +6,7 @@
   ],
   "all_time": {
     "total_bets": 208,
-    "profit": -1270.0
+    "profit": -1060.0
   },
   "timeseries": [
     {
@@ -1156,25 +1156,25 @@
     {
       "date": "2026-12-28",
       "invested": 100.0,
-      "value": -1270.0,
-      "settled_return": 19430.0,
-      "open_stake": 100.0,
+      "value": -1060.0,
+      "settled_return": 19740.0,
+      "open_stake": 0,
       "bets_placed": 1,
-      "bets_won": 0,
-      "bets_settled": 0,
-      "open_bets": 1
+      "bets_won": 1,
+      "bets_settled": 1,
+      "open_bets": 0
     }
   ],
   "summary": {
     "total_bets": 208,
-    "open_bets": 1,
+    "open_bets": 0,
     "total_staked": 20800.0,
-    "settled_return": 19430.0,
-    "current_value": -1270.0,
-    "open_stake": 100.0,
-    "profit": -1270.0,
-    "roi": -0.061,
-    "win_rate": 0.319
+    "settled_return": 19740.0,
+    "current_value": -1060.0,
+    "open_stake": 0,
+    "profit": -1060.0,
+    "roi": -0.051,
+    "win_rate": 0.322
   },
   "bets": [
     {
@@ -8849,12 +8849,12 @@
       "implied_prob": 0.32258,
       "value": 0.16957,
       "stake": 100.0,
-      "status": "pending",
-      "payout": 0.0,
-      "profit": 0.0,
-      "actual_outcome": "",
+      "status": "won",
+      "payout": 310.0,
+      "profit": 210.0,
+      "actual_outcome": "home",
       "created_at": "2026-12-27T15:16:27.578049",
-      "updated_at": "2026-12-27T15:16:27.578049",
+      "updated_at": "2026-12-28T08:53:07.678374",
       "odds_home": 3.1,
       "odds_draw": 3.95,
       "odds_away": 1.82,
@@ -8867,10 +8867,10 @@
       "value_home": 0.16957,
       "value_draw": -0.14728,
       "value_away": -0.25955,
-      "close_odds_home": null,
-      "close_odds_draw": null,
-      "close_odds_away": null,
-      "close_odds_at": "",
+      "close_odds_home": 3.2,
+      "close_odds_draw": 4.0,
+      "close_odds_away": 1.77,
+      "close_odds_at": "2026-12-27T23:15:29.549160+00:00",
       "model": "A7"
     }
   ]
