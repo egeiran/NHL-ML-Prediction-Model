@@ -5,7 +5,7 @@
     "2026-27"
   ],
   "all_time": {
-    "total_bets": 208,
+    "total_bets": 209,
     "profit": -1060.0
   },
   "timeseries": [
@@ -1163,15 +1163,26 @@
       "bets_won": 1,
       "bets_settled": 1,
       "open_bets": 0
+    },
+    {
+      "date": "2027-01-01",
+      "invested": 100.0,
+      "value": -1060.0,
+      "settled_return": 19740.0,
+      "open_stake": 100.0,
+      "bets_placed": 1,
+      "bets_won": 0,
+      "bets_settled": 0,
+      "open_bets": 1
     }
   ],
   "summary": {
-    "total_bets": 208,
-    "open_bets": 0,
-    "total_staked": 20800.0,
+    "total_bets": 209,
+    "open_bets": 1,
+    "total_staked": 20900.0,
     "settled_return": 19740.0,
     "current_value": -1060.0,
-    "open_stake": 0,
+    "open_stake": 100.0,
     "profit": -1060.0,
     "roi": -0.051,
     "win_rate": 0.322
@@ -8871,6 +8882,43 @@
       "close_odds_draw": 4.0,
       "close_odds_away": 1.77,
       "close_odds_at": "2026-12-27T23:15:29.549160+00:00",
+      "model": "A7"
+    },
+    {
+      "season": "2026-27",
+      "date": "2027-01-01",
+      "event_id": "ANA-NJD-2027-01-01",
+      "start_time": "2027-01-01T22:00:00+01:00",
+      "home_abbr": "ANA",
+      "away_abbr": "NJD",
+      "selection": "home",
+      "odds": 2.85,
+      "model_prob": 0.418,
+      "implied_prob": 0.35088,
+      "value": 0.19059,
+      "stake": 100.0,
+      "status": "pending",
+      "payout": 0.0,
+      "profit": 0.0,
+      "actual_outcome": "",
+      "created_at": "2027-01-01T08:57:12.817760",
+      "updated_at": "2027-01-01T08:57:12.817760",
+      "odds_home": 2.85,
+      "odds_draw": 4.1,
+      "odds_away": 2.05,
+      "model_home_win": 0.418,
+      "model_draw": 0.228,
+      "model_away_win": 0.354,
+      "implied_home_prob": 0.35088,
+      "implied_draw_prob": 0.2439,
+      "implied_away_prob": 0.4878,
+      "value_home": 0.19059,
+      "value_draw": -0.06511,
+      "value_away": -0.27383,
+      "close_odds_home": null,
+      "close_odds_draw": null,
+      "close_odds_away": null,
+      "close_odds_at": "",
       "model": "A7"
     }
   ]
