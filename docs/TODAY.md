@@ -1,6 +1,6 @@
 # Value Bets for 2027-01-02
 
-Generated at 2027-01-02 08:33 UTC
+Generated at 2027-01-02 15:19 UTC
 Data window: 2027-01-02 (days_ahead=0)
 Min EV threshold: 0.15
 Max odds: 4.00
